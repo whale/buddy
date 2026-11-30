@@ -76,12 +76,12 @@ struct HistoryView: View {
         // Leaving Future or closing the sheet commits a draft with text (Mac parity);
         // an empty draft is simply dropped.
         .onChange(of: tab) { _, _ in commitFutureEdit(); doneShown = HistoryModel.donePage; moreN = 0 }
-        .onDisappear { commitFutureEdit() }
+        .onDisappear { commitFutureEdit(); store.clearSentFuture() }   // sheet closed → "Sent to today!" rows leave (Mac parity)
         // TRUE backgrounding flushes the edit straight to disk — the app may be killed next.
         // Not .inactive: Control Center / app switcher / Face ID mustn't end the edit
         // (same gate as TodayView).
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { commitFutureEdit(immediate: true) }
+            if phase == .background { commitFutureEdit(immediate: true); store.clearSentFuture() }   // app closed = window closed
             // Heal: the Future sync guard is only ever up while an editor is (never wedge sync).
             if phase == .active, editingId == nil, store.isEditingFuture { store.isEditingFuture = false }
         }
@@ -266,6 +266,7 @@ struct HistoryView: View {
                                 switch item {
                                 case .sent(let d):
                                     sentFutureRow(id: d.id, text: d.text)
+                                        .onAppear { store.markSentSeen(d.id) }   // shown here → clears when the screen closes
                                 case .plain(let d):
                                     let h = fit.heights[flexIndex[i] ?? 0]
                                     if editingId == d.id { futureEditorRow(id: d.id, height: h, fit: fit) }

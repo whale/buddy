@@ -1535,14 +1535,18 @@ function mergeHistory(a, b){
 // Union by id with per-row conflict resolution (pickDeferred). Args are (newer, older)
 // so first-seen order = the newer save's order — deterministic because both devices
 // agree on who's newer (savedAt = last user mutation, content tie-break).
-function mergeDeferred(a, b, tombstones){
+function mergeDeferred(a, b, tombstones, marks){
   const byId = new Map();
   for(const d of [...(a||[]), ...(b||[])]){
     if(!d||!d.id || (d.id in tombstones)) continue;
     const prev = byId.get(d.id);
     byId.set(d.id, prev ? pickDeferred(prev, d) : d);
   }
-  return [...byId.values()];
+  // A cleared "Sent to today!" row leaves a done-mark at v+1 (clearSentFuture). Judge the
+  // WINNER against it: the peer's stale sent copy (v) loses, but an undo made on the peer
+  // before it heard of the clear bumps to v+1 and survives (doneMarked is strict) — so the
+  // task returns to Future instead of vanishing from both lists.
+  return [...byId.values()].filter(d => !doneMarked(d, marks));
 }
 // A source saved before the latest erase is pre-erase → its items/history are void.
 function voidPreErase(src){
@@ -1615,7 +1619,7 @@ function merge(a, b){
 
   // Reconcile cross-list versions before capacity. A reduction must not discard
   // text typed (or a completion made) on an offline peer after the task was parked.
-  let deferred = mergeDeferred(newer.deferred, older.deferred, tombstones);
+  let deferred = mergeDeferred(newer.deferred, older.deferred, tombstones, doneTombs);
   const parked=new Map(deferred.map(d=>[d.id,d]));
   for(const it of pastItems){
     const d=parked.get(it.id);
@@ -2560,7 +2564,7 @@ function rolloverAndCarry(){
   const rolled=maybeRollover();
   if(rolled){
     restartStash=null;                        // a real new day re-plans; an old set-aside is stale
-    state.deferred=(state.deferred||[]).filter(d=>!d.sent);   // "Sent to today!" rows persist only till tomorrow, then clear
+    clearSentFuture(true);                     // backstop: every "Sent to today!" row still here leaves (marked)
     state.deferred.forEach(d=>{ delete d.sentTid; });
     // A completed row leaves Today for good. Say so on the wire: absence alone never wins a
     // union, so without this mark the peer that never saw the completion just re-adds its own
@@ -2660,6 +2664,25 @@ function unsendDeferred(id){
   delete d.sent; delete d.sentTid; d.v=(d.v|0)+1;   // v-bump: undo must beat the peer's sent:true copy
   save(); render();
 }
+// "Sent to today!" rows are a momentary confirmation: they live only while the window is
+// open, then leave for good when the panel closes, the drawer tucks, or the day rolls over.
+// Only rows this device actually SHOWED are cleared on close (sentSeen) — a row just sent
+// from the iPhone must not vanish there because the Mac's drawer happened to tuck. Rollover
+// clears them all (all=true).
+// Each removal writes a done-mark at v+1, not a bare filter — absence never wins a union,
+// so a plain filter let the iPhone's copy re-add the rows on the next sync and they stuck
+// around for days (field report 2026-11-30). A mark (not a tombstone) so an undo the peer
+// made before hearing of the clear still wins — see mergeDeferred. Mirrors iOS
+// BuddyStore.clearSentFuture. Returns true if anything was removed.
+const sentSeen=new Set();   // ids rendered as "Sent to today!" rows on this device (transient)
+function clearSentFuture(all=false){
+  const gone=(state.deferred||[]).filter(d=>d && d.sent && (all || sentSeen.has(d.id)));
+  if(!gone.length) return false;
+  const ids=new Set(gone.map(d=>d.id));
+  gone.forEach(d=>{ markDone(d.id, ((d.v|0)||1)+1, localDate()); sentSeen.delete(d.id); });
+  state.deferred=state.deferred.filter(d=>!ids.has(d.id));
+  return true;
+}
 
 /* ----------------------- drawer open / close --------------------- */
 let openTimer=null, closeTimer=null, shrinkTimer=null;
@@ -2691,6 +2714,7 @@ function openDrawer(takeFocus=true){ if(morningUp()) return;
 // when it reveals over another app (otherwise the foreground app keeps the mouse).
 function nativeFocus(){ if(!NATIVE) return; try{ window.__TAURI__.window.getCurrentWindow().setFocus(); }catch(_){} }
 function closeDrawer(){ if($('#taskLimitDialog').open || state.pinned || morningUp() || updateBannerHold) return; drawer.classList.add('translate-x-full');
+  if(clearSentFuture()){ save(); render(); }   // window tucked away → "Sent to today!" rows are done
   // Let the drawer finish sliding out (.24s) BEFORE shrinking the window to the
   // sliver — otherwise the 2px window clips the panel and it vanishes abruptly.
   if(NATIVE){ clearTimeout(shrinkTimer); shrinkTimer=setTimeout(()=>nativeFit('sliver'), 300); } }
@@ -3083,6 +3107,9 @@ function render(){
   // History sheet DOM only rebuilds while it's actually open (the open transition
   // below also renders) — rebuilding it hidden on EVERY render was a large slice
   // of the check-off stall that made the Donezo glide stutter.
+  // Panel just closed → the "Sent to today!" confirmations have been seen; drop them.
+  // render() ends in save(), so the removal (and its tombstones) persists and syncs.
+  if(prevHistOpen && !state.histOpen && !applyingRemote) clearSentFuture();
   renderToday();
   if(state.histOpen || state.histOpen!==prevHistOpen){ renderHist(); renderHistHeader(); }
   if(!todayWrap.isConnected) listEl.append(todayWrap);   // today stays mounted; history is its own sheet
@@ -3948,6 +3975,7 @@ function buildFutureDraftRow(){
 // NO strikethrough (it isn't done — it's in play today). Adaptive tokens so it stays
 // legible on the red (lvl2) background. Only action is ↩ undo (same icon as Donezo).
 function buildSentFutureRow(d){
+  sentSeen.add(d.id);                          // shown on this device → clears when the window closes
   const lab=document.createElement('div'); lab.className='flex items-baseline gap-2 min-w-0 flex-1';
   const tag=document.createElement('span');
   tag.className='future-sent-main font-semibold tracking-[-0.3px] shrink-0'; tag.style.cssText='font-size:18px;color:var(--ink)';
@@ -5155,7 +5183,39 @@ window.__buddy = {
       state.today={date:yesterdayDate(),morningDone:true,items:[]};
       rolloverAndCarry();
       ok('future tab: "sent" rows clear on rollover (persist till tomorrow only)',
-         !state.deferred.some(d=>d.text==='parked B'));
+         !state.deferred.some(d=>d.text==='parked B') && !!(state.doneTombs&&state.doneTombs['dfb']));
+      // Sent rows live only while the window is open: closing the panel removes them AND
+      // tombstones them, so a peer still holding the sent row can't re-add it on merge
+      // (field report 2026-11-30: rows lingered for days because the iPhone kept re-adding them).
+      state.today={date:localDate(),morningDone:true,items:[]};
+      state.deferred=[{id:'dfc',text:'parked C',wake:''}];
+      state.histOpen=true; state.histTab='future'; render();
+      addDeferredToToday('dfc');
+      const peerSent=JSON.parse(serialize());
+      state.histOpen=false; render();
+      ok('future tab: closing the panel clears "sent" rows (marked)',
+         !state.deferred.some(d=>d.id==='dfc') && !!state.doneTombs['dfc'] && state.items.some(i=>i.text==='parked C'));
+      ok('future tab: a peer still holding the sent row cannot resurrect it',
+         !merge(JSON.parse(serialize()), peerSent).deferred.some(d=>d.id==='dfc'));
+      // Reviewer race: the peer UNDID the send before hearing of the clear (it tombstoned the
+      // Today copy and bumped the row). The task must come back to Future, not vanish from both.
+      {
+        const peerUndo=JSON.parse(JSON.stringify(peerSent)); const pd=peerUndo.deferred.find(d=>d.id==='dfc');
+        (peerUndo.tombstones||(peerUndo.tombstones={}))[pd.sentTid]=Date.now();
+        peerUndo.today.items=peerUndo.today.items.filter(i=>i.id!==pd.sentTid);
+        delete pd.sent; delete pd.sentTid; pd.v=(pd.v|0)+1; peerUndo.savedAt=Date.now()+1;
+        const m=merge(JSON.parse(serialize()), peerUndo);
+        ok('future tab: an undo on the peer survives the clear (task back in Future, not lost)',
+           m.deferred.some(d=>d.id==='dfc' && !d.sent), JSON.stringify(m.deferred));
+      }
+      // Only rows this device SHOWED clear on close: a sent row synced in while the panel
+      // was shut (e.g. just sent from the iPhone) stays until it's seen here or rollover.
+      state.histOpen=false; render();
+      state.deferred=[{id:'dfd',text:'phone sent',wake:'',sent:true,sentTid:'zz',v:2}];
+      closeDrawer();
+      ok('future tab: an unseen sent row (from the other device) is not cleared on close',
+         state.deferred.some(d=>d.id==='dfd'));
+      state.histOpen=true; render();
       // Done-word rotation: deterministic per id, all end in "!", and they vary.
       ok('done words: deterministic + end in "!"',
          doneWord('abc')===doneWord('abc') && /!$/.test(doneWord('abc')));

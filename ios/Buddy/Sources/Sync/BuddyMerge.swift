@@ -198,7 +198,7 @@ enum BuddyMerge {
 
         // Reconcile cross-list versions BEFORE capacity: an offline edit must
         // survive a reduction that moved its earlier version to Future.
-        var deferred = mergeDeferred(newer.deferred, older.deferred, tombstones)
+        var deferred = mergeDeferred(newer.deferred, older.deferred, tombstones, doneTombs)
         var parked = Dictionary(deferred.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for it in pastItems where !it.isDone {
             if var d = parked[it.id], it.v > d.v || (it.v == d.v && CanonicalJSON.compare(it.text, d.text) < 0) {
@@ -603,7 +603,8 @@ enum BuddyMerge {
     /// so first-seen order = the newer save's order — deterministic because both devices
     /// agree on who's newer.
     static func mergeDeferred(_ a: [DeferredTask], _ b: [DeferredTask],
-                              _ tombstones: [String: Double]) -> [DeferredTask] {
+                              _ tombstones: [String: Double],
+                              _ marks: [String: DoneMark] = [:]) -> [DeferredTask] {
         var byId = [String: DeferredTask]()
         var order = [String]()
         for d in a + b {
@@ -611,7 +612,14 @@ enum BuddyMerge {
             if let prev = byId[d.id] { byId[d.id] = pickDeferred(prev, d) }
             else { byId[d.id] = d; order.append(d.id) }
         }
-        return order.compactMap { byId[$0] }
+        // A cleared "Sent to today!" row leaves a done-mark at v+1 (clearSentFuture). Judge the
+        // WINNER against it: the peer's stale sent copy (v) loses, but an undo made on the peer
+        // before it heard of the clear bumps to v+1 and survives (strict >) — so the task returns
+        // to Future instead of vanishing from both lists. Mirrors Mac mergeDeferred.
+        return order.compactMap { byId[$0] }.filter { d in
+            guard let m = marks[d.id] else { return true }
+            return !(m.v > Swift.max(1, d.v))
+        }
     }
 
     /// A snapshot saved before the latest erase-all → its items/history are void.

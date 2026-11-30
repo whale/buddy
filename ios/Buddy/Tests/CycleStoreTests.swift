@@ -61,6 +61,34 @@ final class CycleStoreTests: XCTestCase {
         XCTAssertNil(s.deferred.first?.sent)
     }
 
+    // "Sent to today!" rows live only while the Future screen is open (Mac parity, field
+    // report 2026-11-30): closing clears the rows this device SHOWED, with a done-mark at v+1
+    // so a peer's stale sent copy can't re-add them; unseen rows stay; rollover clears all.
+    func testClearSentFutureOnlyClearsSeenRowsAndMarksThem() {
+        let s = defaultStore()
+        s.today = TodayState(date: BuddyStore.localDate(), items: [], morningDone: true)
+        s.deferred = [DeferredTask(id: "f1", text: "Future task", wake: "")]
+        s.wakeDeferredTask(id: "f1")
+        s.deferred.append(DeferredTask(id: "f2", text: "Sent on Mac", wake: "", sent: true, sentTid: "m1", v: 2))
+        let sentV = s.deferred.first { $0.id == "f1" }!.v
+        s.markSentSeen("f1")
+        XCTAssertTrue(s.clearSentFuture())
+        XCTAssertFalse(s.deferred.contains { $0.id == "f1" })                 // seen → cleared
+        XCTAssertTrue(s.deferred.contains { $0.id == "f2" })                  // unseen → kept
+        XCTAssertEqual(s.doneTombs["f1"]?.v, sentV + 1)                       // marked one above
+        XCTAssertTrue(s.today.items.contains { $0.text == "Future task" })    // Today copy stays
+        XCTAssertTrue(s.clearSentFuture(all: true))                           // rollover path
+        XCTAssertTrue(s.deferred.isEmpty)
+    }
+
+    func testMergeDeferredMarkDropsStaleSentCopyButKeepsPeerUndo() {
+        let marks = ["d": DoneMark(v: 3, t: 0)]                               // cleared at v2 → mark v3
+        let staleSent = DeferredTask(id: "d", text: "x", wake: "", sent: true, sentTid: "t", v: 2)
+        XCTAssertTrue(BuddyMerge.mergeDeferred([], [staleSent], [:], marks).isEmpty)
+        let peerUndo = DeferredTask(id: "d", text: "x", wake: "", v: 3)        // undo bumped to v3
+        XCTAssertEqual(BuddyMerge.mergeDeferred([], [peerUndo], [:], marks).map(\.id), ["d"])
+    }
+
     // Check-off circle (parity item A): complete() marks done from any state.
     func testCompleteDirectlyMarksDone() {
         let s = defaultStore()
