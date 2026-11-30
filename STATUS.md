@@ -1,23 +1,25 @@
 # Status — Buddy
 
-_Last updated: 2026-11-30_
+_Last updated: 2026-11-30 (wrap)_
 
 ## Next
 
-Whale checks the "Sent to today!" fix on both devices: update Mac to 0.4.44 and iPhone to TestFlight build 51, send a Future task to Today, close the panel/screen, reopen — the row is gone on both, and the 4 old stuck rows are gone after the first open+close.
+1. Whale checks the "Sent to today!" fix on both devices: update Mac (0.4.45 includes it) and iPhone to TestFlight build 51, send a Future task to Today, close the panel/screen, reopen — the row is gone on both; the 4 old stuck rows go after the first open+close.
+2. Whale checks the edge reveal and drawer still behave on 0.4.45 (core-graphics 0.24→0.25 bump; compiled + tests passed, not run natively).
 
 ## Where it stands
 
-- Latest release: Mac 0.4.42 (2026-10-21, PR #168, edge-reveal timing fix; Mac-only). iOS stays 0.4.41 (build 50, 2026-10-01) — nothing owed, the fix has no iOS counterpart.
-- Project-shape docs (AGENTS.md, STATUS.md, `.env.op`, docs/history) merged via #169 [skip release].
-- Buddy Cloud Supabase project (`awzkpkhsigbhfeklogzk`) was un-paused and moved to a paid org 2026-09-28; details in the Log.
+- Latest releases: Mac 0.4.44 (2026-11-30, PR #177, sent-rows fix) confirmed; Mac 0.4.45 (PR #179, combined Dependabot updates) confirmed 2026-11-30 — first release on the new Actions versions, CI green. iOS 0.4.44 build 51 (2026-11-30) VALID on TestFlight, distributed to external testers.
+- Dev machine: new Mac set up 2026-11-13. Xcode is now signed into the Apple account (2026-11-30) — required for `pnpm ios:beta` export; the ASC API key lacks cloud-signing rights. Updater signing key `~/.tauri/buddy-updater.key` is NOT on it — releases go through CI. iOS simulator here: iPhone 17, iOS 27.2 (`-destination 'id=A6B87B37-AC05-49E2-A314-A5399D01B8D1'`).
+- Sandbox notes for agents: Playwright can't launch from Bash (use the Playwright MCP); `cargo` needs `CARGO_HOME="$TMPDIR/cargo-home"`; Xcode/simulator only runs via the user's `!` line.
+- Buddy Cloud Supabase project (`awzkpkhsigbhfeklogzk`) on a paid org since 2026-09-28.
 - Known limits (by design): cross-device order when both devices add at once; concurrent edits to one row resolve by tie-break.
-- Dev machine: new Mac set up 2026-11-13 (see Log). Updater signing key `~/.tauri/buddy-updater.key` is NOT on it — only GitHub Actions has it, so releases must go through CI.
-- Not verified: real iPhone hardware beyond TestFlight install; real two-device sync of Future items (live sync harness passed).
+- Not verified: sent-rows fix on real devices; 0.4.45 natively; real two-device sync of Future items (live sync harness passed).
 
 ## Open tasks
 
-- [ ] Owner confirms the edge on installed Mac 0.4.42 (half-second rest reveals, also after idle).
+- [ ] Look into the 5 remaining GitHub security alerts on main (3 moderate, 2 low; the critical + high cleared with #179) — https://github.com/whale/buddy/security/dependabot
+- [ ] Owner confirms the edge on installed Mac (half-second rest reveals, also after idle).
   If it ever feels slow again: `grep edge-alive` in the diag log — `ticks`/300 = checks per second.
 - [ ] Trim AGENTS.md (272 lines, limit 180) — doc-check flag.
 - [ ] Owner checks build 50 on a real iPhone — keyboard + shrink-to-fit while drafting
@@ -34,6 +36,10 @@ Whale checks the "Sent to today!" fix on both devices: update Mac to 0.4.44 and 
 ## Log
 
 Newest first. Carried over from the old STATUS.md (original kept in [docs/history/STATUS.md](docs/history/STATUS.md)). The "Useful commands" block moved to AGENTS.md.
+
+### Deps — 2026-11-30 — combined Dependabot PR #179 (→ Mac 0.4.45)
+
+Merged #173–#176 as one branch: base64 0.23, core-graphics 0.25, 8 minor/patch crates, GitHub Actions majors (send-mail v24 inputs checked against its action.yml). `cargo check` + `cargo test` passed locally; release CI green, v0.4.45 published with all 3 assets.
 
 ### Ship — 2026-11-30 — Mac 0.4.44 + iOS TestFlight build 51
 
