@@ -310,6 +310,32 @@ final class BuddyStore {
         scheduleSave()
     }
 
+    /// "Sent to today!" rows are a momentary confirmation: they live only while the Future
+    /// screen is open, then leave for good when it closes, the app backgrounds, or the day
+    /// rolls over. Mirrors Mac's `clearSentFuture()`. Each removal is TOMBSTONED, not just
+    /// filtered — absence never wins the union, so a plain filter let the peer's copy re-add
+    /// the rows on the next sync and they stuck around for days (field report 2026-11-30).
+    /// Returns true if anything was removed.
+    ///
+    /// Only rows this device actually SHOWED are cleared on close (`sentSeen`) — a row just sent
+    /// from the Mac must not vanish because the phone backgrounded; rollover clears all.
+    /// Each removal writes a done-mark at v+1 (not a tombstone) so an undo the peer made before
+    /// hearing of the clear still wins — see BuddyMerge.mergeDeferred.
+    @discardableResult
+    func clearSentFuture(all: Bool = false, save: Bool = true) -> Bool {
+        let gone = deferred.filter { $0.sent == true && (all || sentSeen.contains($0.id)) }
+        guard !gone.isEmpty else { return false }
+        let ids = Set(gone.map(\.id))
+        for d in gone { markDone(d.id, Swift.max(1, d.v) + 1, Self.localDate()); sentSeen.remove(d.id) }
+        deferred.removeAll { ids.contains($0.id) }
+        if save { scheduleSave() }
+        return true
+    }
+
+    /// Ids shown as "Sent to today!" rows on this device (transient, not persisted or synced).
+    @ObservationIgnored private(set) var sentSeen = Set<String>()
+    func markSentSeen(_ id: String) { sentSeen.insert(id) }
+
     /// Most recent archived day's unfinished tasks — for the morning "Restore your last list".
     /// Mirrors the Mac's mostRecentRestorableRecord + restorableTexts.
     func lastListForRestore() -> [String] {
@@ -585,7 +611,7 @@ final class BuddyStore {
 
         // A new day: "Sent to today!" rows have served their purpose — clear them
         // (matches rolloverAndCarry's `deferred.filter(d=>!d.sent)` + sentTid wipe).
-        deferred = deferred.filter { !($0.sent ?? false) }
+        clearSentFuture(all: true, save: false)   // marked — see clearSentFuture
         for i in deferred.indices { deferred[i].sentTid = nil }
 
         // A completed row leaves Today for good. Say so on the wire: absence alone never wins a
