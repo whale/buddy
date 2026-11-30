@@ -1,10 +1,10 @@
 # Status — Buddy
 
-_Last updated: 2026-11-13_
+_Last updated: 2026-11-30_
 
 ## Next
 
-Whale updates the Mac to 0.4.42 and confirms the right edge reveals Buddy after a ~half-second rest, including after the Mac has idled (the fix was verified in a nap-speed dev build, not yet on the installed release). Then: TestFlight build 50 real-iPhone check (below).
+Whale merges the "Sent to today!" fix PR (Mac auto-releases as 0.4.44), then Claude cuts the iOS TestFlight build (`with-keys pnpm ios:beta`, MARKETING_VERSION already 0.4.44). Shared sync plumbing: shipped to Mac ≠ done until iOS is on TestFlight. Then Whale checks: open Future, close it — the 4 stuck sent rows are gone on both devices.
 
 ## Where it stands
 
@@ -34,6 +34,10 @@ Whale updates the Mac to 0.4.42 and confirms the right edge reveals Buddy after 
 ## Log
 
 Newest first. Carried over from the old STATUS.md (original kept in [docs/history/STATUS.md](docs/history/STATUS.md)). The "Useful commands" block moved to AGENTS.md.
+
+### Fix — 2026-11-30 — "Sent to today!" rows lingered for days
+
+Rollover deleted sent rows with a plain filter; the iPhone's copy re-added them on every sync (absence never wins the union). Now both platforms clear sent rows when the window closes (Mac: panel close / drawer tuck; iOS: leaving Future / backgrounding) — only rows that device showed — plus all at rollover. Each clear writes a done-mark at v+1 that `mergeDeferred` judges on both platforms, so a peer undo still wins (adversarial review caught a task-loss race with plain tombstones). Mac smokeTest 61/61, iOS 173 tests pass (5 live skipped). Simulator on this Mac: iPhone 17, iOS 27.2 (`-destination 'id=A6B87B37-AC05-49E2-A314-A5399D01B8D1'`).
 
 ### Setup — 2026-11-13 — new Mac
 
