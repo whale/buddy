@@ -4,7 +4,7 @@ _Last updated: 2026-11-30_
 
 ## Next
 
-Whale merges the "Sent to today!" fix PR (Mac auto-releases as 0.4.44), then Claude cuts the iOS TestFlight build (`with-keys pnpm ios:beta`, MARKETING_VERSION already 0.4.44). Shared sync plumbing: shipped to Mac ≠ done until iOS is on TestFlight. Then Whale checks: open Future, close it — the 4 stuck sent rows are gone on both devices.
+Whale checks the "Sent to today!" fix on both devices: update Mac to 0.4.44 and iPhone to TestFlight build 51, send a Future task to Today, close the panel/screen, reopen — the row is gone on both, and the 4 old stuck rows are gone after the first open+close.
 
 ## Where it stands
 
@@ -34,6 +34,10 @@ Whale merges the "Sent to today!" fix PR (Mac auto-releases as 0.4.44), then Cla
 ## Log
 
 Newest first. Carried over from the old STATUS.md (original kept in [docs/history/STATUS.md](docs/history/STATUS.md)). The "Useful commands" block moved to AGENTS.md.
+
+### Ship — 2026-11-30 — Mac 0.4.44 + iOS TestFlight build 51
+
+Shipped the sent-rows fix on both rails: Mac v0.4.44 (GitHub release confirmed), iOS 0.4.44 build 51 VALID on TestFlight and distributed to external testers. First iOS release from the new Mac: export failed until Xcode was signed into the Apple account (the ASC API key lacks cloud-signing rights — passing it to xcodebuild gives "Cloud signing permission error"; don't retry that route).
 
 ### Fix — 2026-11-30 — "Sent to today!" rows lingered for days
 
