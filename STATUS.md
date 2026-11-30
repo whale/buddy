@@ -18,7 +18,7 @@ _Last updated: 2026-11-30 (wrap)_
 
 ## Open tasks
 
-- [ ] Look into the 8 GitHub security alerts on main (1 critical, 1 high) — https://github.com/whale/buddy/security/dependabot
+- [ ] Look into the 5 remaining GitHub security alerts on main (3 moderate, 2 low; the critical + high cleared with #179) — https://github.com/whale/buddy/security/dependabot
 - [ ] Owner confirms the edge on installed Mac (half-second rest reveals, also after idle).
   If it ever feels slow again: `grep edge-alive` in the diag log — `ticks`/300 = checks per second.
 - [ ] Trim AGENTS.md (272 lines, limit 180) — doc-check flag.
