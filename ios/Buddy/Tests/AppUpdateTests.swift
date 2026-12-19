@@ -2,7 +2,7 @@ import XCTest
 @testable import Buddy
 
 // iPhone "Update ready" (bug 2026-12-19, mirror of the Mac banner): a strictly newer TestFlight
-// build shows the banner, an equal or older one never does, and Install opens Buddy in TestFlight.
+// build shows the banner, an equal or older one never does, and the Update button opens Buddy in TestFlight.
 final class AppUpdateTests: XCTestCase {
     private func manifest(_ build: Int, _ version: String = "0.4.46") -> AppUpdate.Manifest {
         AppUpdate.Manifest(build: build, version: version)

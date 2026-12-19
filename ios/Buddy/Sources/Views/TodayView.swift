@@ -274,9 +274,9 @@ struct TodayView: View {
         UIFont(name: "Geist-Medium", size: 62) ?? .systemFont(ofSize: 62, weight: .medium)
     }
     // "Update ready" — mirror of the Mac's #updateBanner (dist/index.html): 34pt round icon in the
-    // CTA colours with the download glyph, 15pt semibold title + 14pt dim line, an Install pill,
+    // CTA colours with the download glyph, 15pt semibold title + 14pt dim line, an Update pill,
     // 24pt card. Same tokens (ink / ink-dim / sel-bg / sel-ink) so it follows lvl0/1/2. iOS can't
-    // install itself, so Install opens Buddy in TestFlight, which does the update.
+    // install itself, so the button says "Update" (Apple's own word in TestFlight and the App Store) and opens Buddy in TestFlight.
     @ViewBuilder private var updateCard: some View {
         if let m = updates.available {
             HStack(alignment: .center, spacing: 12) {
@@ -302,7 +302,7 @@ struct TodayView: View {
                     BuddyDiag.log("update-install", ["build": m.build])
                     openURL(AppUpdate.testFlightURL)
                 } label: {
-                    Text("Install")
+                    Text("Update")
                         .font(.geist(14, .medium)).tracking(-0.28)
                         .foregroundStyle(theme.selInk)
                         .padding(.horizontal, 16).padding(.vertical, 8)
