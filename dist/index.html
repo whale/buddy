@@ -808,8 +808,13 @@ const touch   = it => { if(it) it.v=(it.v|0)+1; };
 // composingSince: an input method (Japanese, Chinese, dictation) has provisional text in a Today
 // row. A rebuild then would copy the provisional text as real text and the IME would insert its
 // final text on top ("abかな仮名"), so render() waits for compositionend (or blur) instead.
-let committingEdit=false, composingSince=0, renderAfterComposition=false;
-function flushRenderAfterComposition(){ composingSince=0; if(renderAfterComposition){ renderAfterComposition=false; render(); } }
+// Only a LIVE composition defers: the field must still be on the page AND focused. A compositionstart
+// whose end never comes (node replaced, focus moved without a blur, a synthetic event) must not
+// freeze every render for the 15s cap — the 2026-12-19 checker caught exactly that.
+let committingEdit=false, composingSince=0, composingEl=null, renderAfterComposition=false;
+function composingLive(){ return !!(composingSince && composingEl && composingEl.isConnected && document.activeElement===composingEl
+  && composingEl.isContentEditable && Date.now()-composingSince < 15000); }
+function flushRenderAfterComposition(){ composingSince=0; composingEl=null; if(renderAfterComposition){ renderAfterComposition=false; render(); } }
 // A delete records a tombstone (id → when) instead of silently dropping the row, so a
 // later stale push from another device can't bring the deleted task back.
 const tombstone = id => { if(id){ (state.tombstones||(state.tombstones={}))[id]=Date.now(); } };
@@ -3094,8 +3099,8 @@ function playFlip(wrap, prev){
   }
 }
 function render(){
-  if(composingSince && Date.now()-composingSince < 15000){ renderAfterComposition=true; return; }
-  composingSince=0;
+  if(composingLive()){ renderAfterComposition=true; return; }
+  composingSince=0; composingEl=null;
   pruneStrandedBlanks();
   const lvl=warnLevel();
   drawer.classList.toggle('lvl1', lvl===1);
@@ -3408,7 +3413,7 @@ function renderToday(wrap=todayWrap, morning=false){
     // native mousedown focus + position the caret.
     txt.addEventListener('mousedown',()=>{ if(editingId===it.id || it.state==='done') return; kbActive=false; cursor=idx; editingId=it.id; txt.dataset.editStart=it.text||''; txt.setAttribute('contenteditable','true'); txt.classList.remove('empty'); });
     txt.addEventListener('input',()=>{ it.text=txt.textContent.trim(); });
-    txt.addEventListener('compositionstart',()=>{ composingSince=Date.now(); });
+    txt.addEventListener('compositionstart',()=>{ composingSince=Date.now(); composingEl=txt; });
     txt.addEventListener('compositionend',()=>{ it.text=txt.textContent.trim(); setTimeout(flushRenderAfterComposition,0); });
     // Enter COMMITS the edit, nothing more. stopPropagation is LOAD-BEARING:
     // blur() clears editingId synchronously, so without it this same keypress
@@ -3447,7 +3452,7 @@ function renderToday(wrap=todayWrap, morning=false){
       // may already be editing a different row — clearing it blindly killed that new edit and ate
       // the keystrokes (skeptic 2026-08-11: "click a task, click Add, type" lost the text).
       if(editingId===it.id) editingId=null; if(!it.text){ tombstone(it.id); state.items=state.items.filter(x=>x.id!==it.id); } else if(it.text!==started){ touch(it); }
-      composingSince=0; renderAfterComposition=false;
+      composingSince=0; composingEl=null; renderAfterComposition=false;
       committingEdit=true; try{ render(); } finally{ committingEdit=false; } });
     row.appendChild(txt);
 
@@ -5300,6 +5305,16 @@ window.__buddy = {
       ok('load more: the rest revealed on click (40 done)', histBody.querySelectorAll('.hrow').length===40, 'rows='+histBody.querySelectorAll('.hrow').length);
       ok('load more: no button once everything is shown', ![...histBody.querySelectorAll('button')].some(b=>b.textContent.trim()==='Load more'));
       doneShown=DONE_PAGE; state.histOpen=false;          // reset transient UI
+
+      // IME guard (2026-12-19): render() waits only for a LIVE composition. A compositionstart that
+      // never ends on a field that isn't being edited must not freeze rendering.
+      state.today={date:localDate(),morningDone:true,items:[{id:'cs1',text:'compose',state:'neutral',v:1}]};
+      editingId=null; render();
+      const csEl=todayWrap.querySelector('[data-tid="cs1"]');
+      csEl && csEl.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+      state.today.items.push({id:'cs2',text:'after compose',state:'neutral',v:1}); render();
+      ok('ime: a stale compositionstart does not freeze rendering', !!todayWrap.querySelector('[data-tid="cs2"]'));
+      flushRenderAfterComposition();
 
       // Mid-edit sync must never truncate a commit ("Thing" → "Thi", field report
       // 2026-07-10): passes SKIP while editing (no half-typed push), blur bumps v,
