@@ -1,8 +1,15 @@
 # Status — Buddy
 
-_Last updated: 2026-12-19 (update prompt, branch fix/buddy-update-prompt)_
+_Last updated: 2026-12-19 (wrap: PRs #182 and #183 merged, Mac 0.4.47)_
 
 ## Next
+
+1. Whale's real-device typing test: type a full sentence as a new task on the Mac (0.4.47) and the iPhone, check nothing is cut or split, then try Japanese typing on the Mac. Tell Claude the result. This is the only check of the lost-typing fix on real hardware.
+2. Make the version bump also update `src-tauri/Cargo.lock`. Today the auto bump leaves main's lock one version behind, so every cargo build dirties the file.
+3. Fix iOS writing some deletion timestamps 1000x too large (milliseconds written into the seconds map). Harmless for now; needs an iOS build, so ship it with the next one.
+4. When the next iOS build goes out (`pnpm ios:beta`), check the iPhone "Update ready" card shows up and its "Update" button opens TestFlight. Build 52 (v0.4.44) has the card but can't announce itself; the next build is the first it can announce.
+
+### Earlier Next items (from before the 2026-12-19 wrap, kept as written; 00 and 0 are done, see the Log)
 
 00. Whale decides on fix/buddy-update-prompt: merging = Mac 0.4.47, whose banner then finds the NEXT release within 20 min / on wake / on reveal. Installed 0.4.45 still has the old 3-hour timer, so it finds 0.4.46 on its own within ~3 awake hours. The iPhone banner needs one iOS build (`pnpm ios:beta`), and only the build AFTER that can be announced to it (ios:beta publishes `ios-latest.json` to the `ios-build` pre-release).
 0. Whale decides on the macOS 27.3 PR (fix/buddy-os27-1219): merge = Mac 0.4.46 release. No iOS code changed, so no iOS build is owed for it. After it installs: open Buddy, confirm tasks + iPhone pairing are still there (Tauri 2.13 changed the page URL to `tauri://localhost/`), tray click opens the menu, edge reveal works.
@@ -39,6 +46,10 @@ _Last updated: 2026-12-19 (update prompt, branch fix/buddy-update-prompt)_
 ## Log
 
 Newest first. Carried over from the old STATUS.md (original kept in [docs/history/STATUS.md](docs/history/STATUS.md)). The "Useful commands" block moved to AGENTS.md.
+
+### Wrap — 2026-12-19 — PRs #182 and #183 merged (Mac 0.4.46 and 0.4.47), iOS build 52 on TestFlight
+
+[#182](https://github.com/whale/buddy/pull/182) (Mac 0.4.46): lost-typing fix, tray icon template, log timestamps, sync doctor treats blob.ct as ciphertext, `docs/flows.md` + `pnpm test:flows`; its Cargo.lock closed the 6 Dependabot alerts (rustls x4, glib, cookie). [#183](https://github.com/whale/buddy/pull/183) (Mac 0.4.47): update checks every 20 min, on wake and on panel reveal; iOS "Update ready" card (button says "Update", Whale's pick) that opens TestFlight, fed by `ios-latest.json` on the `ios-build` pre-release. iOS build 52 (v0.4.44) is VALID on TestFlight and has the card. Whale updated both devices and is testing typing. Known: iOS deletion timestamps 1000x too large; Cargo.lock lags the version bump; the flashing was not reproduced natively (only a defensive fix shipped). Unverified: typing and Japanese input in real Mac WebKit, native relaunch after Install, the card on a real iPhone, XCTest AppUpdateTests in Xcode. Old work copy `.claude/worktrees/buddy-os27-1219` (only Cargo.lock drift) is left to remove.
 
 ### Fix — 2026-12-19 — "I'm not seeing the update; I shouldn't have to quit Buddy"
 
