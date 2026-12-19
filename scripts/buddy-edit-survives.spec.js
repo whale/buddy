@@ -156,8 +156,10 @@ test('a failed startEdit does not pin the blank row forever', async ({ page }) =
     const realRAF = window.requestAnimationFrame;
     // Simulate startEdit bailing: run the add, but make its rAF callback find nothing.
     window.requestAnimationFrame = cb => realRAF(() => {
-      const rows = [...document.querySelectorAll('.buddy-row')].filter(r => !r.closest('#morning'));
-      rows.forEach(r => r.removeAttribute('data-tid'));
+      // data-tid lives on each row's TEXT field, not on .buddy-row — strip it there, or startEdit
+      // succeeds and the test only passed because a render tore the focused field out (2026-12-19).
+      const fields = [...document.querySelectorAll('[data-tid]')].filter(r => !r.closest('#morning'));
+      fields.forEach(r => r.removeAttribute('data-tid'));
       cb();
       window.requestAnimationFrame = realRAF;
     });
@@ -178,16 +180,54 @@ test('a foreign render never leaves the keyboard dead', async ({ page }) => {
   await page.evaluate(() => window.addAndEdit());
   await page.waitForTimeout(150);
   await page.keyboard.type('Buy milk');
-  await page.evaluate(() => window.__buddy.render());   // rips the field out; text survives
+  await page.evaluate(() => window.__buddy.render());   // rebuilds the rows mid-edit
   await page.waitForTimeout(100);
-  await page.keyboard.press('a');                       // 'a' must still open a new row
+  // Since 2026-12-19 the rebuild re-opens the edit on the new row, so typing just carries on.
+  // (Before, the field was torn out and 'a' opened a NEW row — the "didn't save my task" report.)
+  await page.keyboard.type(' and eggs');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+  await page.keyboard.press('a');                       // the key layer still works afterwards
   await page.waitForTimeout(150);
   await page.keyboard.type('another');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(150);
   const s = await snap(page);
+  expect(s.texts, 'typing after a foreign render was lost or split').toContain('Buy milk and eggs');
   expect(s.texts, 'the keyboard was dead after a foreign render').toContain('another');
-  expect(s.texts, 'the in-progress text was lost').toContain('Buy milk');
+});
+
+// Field report 2026-12-19: tick a task off, click Add, type at a normal pace. The Donezo morph
+// re-renders ~1.2s later, mid-word. Every character must land in the ONE new task.
+test('typing through the Donezo morph keeps the whole new task', async ({ page }) => {
+  await boot(page, ['one', 'two']);
+  await page.evaluate(() => {
+    const row = [...document.querySelectorAll('[data-tid="seed0"]')].find(e => !e.closest('#morning')).parentElement;
+    row.querySelector('button[title="Mark done"]').click();
+  });
+  await page.waitForTimeout(150);
+  await page.evaluate(() => [...document.querySelectorAll('.addrow')].filter(el => !el.closest('#morning'))[0].click());
+  await page.waitForTimeout(100);
+  await page.keyboard.type('Call the dentist about Tuesday', { delay: 90 });
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  const s = await snap(page);
+  expect(s.texts).toContain('Call the dentist about Tuesday');
+  expect(s.texts.length, 'the typing was split into extra rows').toBe(3);
+});
+
+// An input method's confirm-Enter (keyCode 229) belongs to the IME, not to Buddy.
+test('IME confirm-Enter does not end the edit', async ({ page }) => {
+  await boot(page, ['one']);
+  await page.evaluate(() => window.addAndEdit());
+  await page.waitForTimeout(150);
+  await page.keyboard.type('kanji');
+  const still = await page.evaluate(() => {
+    const el = document.activeElement;
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }));
+    return document.activeElement === el;
+  });
+  expect(still, 'the IME Enter ended the edit mid-composition').toBe(true);
 });
 
 // A blank row that outlives the sweeper must not be archived as a permanent "Untitled" ghost
