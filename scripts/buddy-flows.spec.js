@@ -296,4 +296,75 @@ test('F20 add: Japanese input survives a re-draw mid-conversion (bug 2026-12-19)
   await shot(page, 'F20-add-japanese');
 });
 
+// Bug 2026-12-19 "I'm not seeing the update. I shouldn't have to quit Buddy": the running app
+// only looked for a new version every 3 hours (a timer that also stops while the Mac sleeps) or
+// on window focus, which an always-on panel almost never gets. The banner must now appear on its
+// own within 20 minutes, right after a wake, and the moment the panel is revealed — no quitting,
+// no reload — and Install must hand over to the native updater.
+async function bootNativeUpdater(page) {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    window.__invokes = []; window.__listeners = {}; window.__latest = null;   // null = "you're up to date"
+    const win = { label: 'main', setSize: async () => {}, setPosition: async () => {}, setFocus: async () => {}, show: async () => {}, hide: async () => {} };
+    window.__TAURI__ = {
+      core: { invoke: async (cmd) => {
+        window.__invokes.push(cmd);
+        if (cmd === 'check_for_update') return window.__latest;
+        return null;
+      } },
+      event: { listen: async (name, fn) => { (window.__listeners[name] = window.__listeners[name] || []).push(fn); return () => {}; }, emit: async () => {} },
+      window: { getCurrentWindow: () => win, currentMonitor: async () => ({ size: { width: 3024, height: 1964 }, position: { x: 0, y: 0 }, scaleFactor: 2 }) },
+      dpi: { PhysicalSize: function (w, h) { this.width = w; this.height = h; }, PhysicalPosition: function (x, y) { this.x = x; this.y = y; } },
+    };
+    window.__fire = (name, payload) => (window.__listeners[name] || []).forEach(fn => fn({ payload }));
+  });
+  await page.setViewportSize({ width: 452, height: 900 });
+  await page.goto(APP);
+  await page.waitForFunction(() => !!(window.__buddy && window.__buddyUpdate));
+  await page.clock.runFor(3000);                       // the launch check (2.5 s) runs: no update yet
+  // A fresh profile opens the morning planner (its own window natively), and the banner waits
+  // for it to close before revealing the drawer — so plan the day and close it, like Whale's day.
+  await page.evaluate(() => { window.__buddy.state.today.morningDone = true; window.__fire('buddy://morning-closed'); });
+  await page.clock.runFor(1000);
+}
+const bannerUp = page => page.evaluate(() => !document.getElementById('updateBanner').classList.contains('hidden'));
+const checks = page => page.evaluate(() => window.__invokes.filter(c => c === 'check_for_update').length);
+
+test('F21 update banner appears without quitting: timer, wake, reveal; Install updates (bug 2026-12-19)', async ({ page }) => {
+  // (a) the 20-minute check, by the wall clock
+  await bootNativeUpdater(page);
+  expect(await checks(page)).toBe(1);
+  expect(await bannerUp(page)).toBe(false);
+  await page.evaluate(() => { window.__latest = '0.4.99'; });   // a release lands while Buddy runs
+  await page.clock.fastForward('10:00');
+  expect(await bannerUp(page), 'checked again before 20 min').toBe(false);
+  await page.clock.fastForward('11:00');                       // 21 min after launch
+  await page.waitForFunction(() => !document.getElementById('updateBanner').classList.contains('hidden'));
+  expect(await page.evaluate(() => document.getElementById('updateTitle').textContent)).toBe('Buddy 0.4.99 is ready');
+  await page.clock.runFor(1000); await page.waitForTimeout(700);   // drawer + banner finish sliding in (CSS runs on real time)
+  await shot(page, 'F21-update-banner');
+  // Install hands over to the native updater (which downloads, installs and relaunches).
+  await page.click('#updateInstall');
+  await page.waitForFunction(() => window.__invokes.includes('install_update'));
+  expect(await page.evaluate(() => document.getElementById('updateInstall').textContent)).toBe('Updating…');
+});
+
+test('F21b update banner appears on wake from sleep (bug 2026-12-19)', async ({ page }) => {
+  await bootNativeUpdater(page);
+  await page.evaluate(() => { window.__latest = '0.4.99'; });
+  await page.clock.fastForward('02:00');                       // past the 1-minute throttle, well inside 20 min
+  await page.evaluate(() => window.__fire('buddy://system-resumed'));
+  await page.waitForFunction(() => !document.getElementById('updateBanner').classList.contains('hidden'));
+  expect(await checks(page)).toBe(2);
+});
+
+test('F21c update banner appears when the panel is revealed (bug 2026-12-19)', async ({ page }) => {
+  await bootNativeUpdater(page);
+  await page.evaluate(() => { window.__latest = '0.4.99'; });
+  await page.clock.fastForward('02:00');
+  await page.evaluate(() => window.__fire('buddy://reveal', { morningOpen: false }));
+  await page.waitForFunction(() => !document.getElementById('updateBanner').classList.contains('hidden'));
+  expect(await checks(page)).toBe(2);
+});
+
 // Two-device sync is `pnpm sync:live` (real backend, throwaway key) — see docs/flows.md.

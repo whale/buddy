@@ -13,7 +13,8 @@ installs, and relaunches.
   → the repo (or at least its Releases) must be **public** for the app to read it.
 - **Rust**: `check_for_update` / `install_update` commands in `src-tauri/src/lib.rs`,
   plugin registered in `run()`.
-- **UI/JS**: the `#updateBtn` flow in `dist/index.html`.
+- **UI/JS**: the `#updateBanner` in `dist/index.html` — checks 2.5 s after launch, every 20 min by the wall clock, on wake/unlock and on every panel reveal (60 s throttle). Failures land in the diag log (`pnpm diag errors`, `update-check-failed`).
+- **iOS**: can't self-update. `pnpm ios:beta` publishes `ios-latest.json` (`{"build","version"}`) to the `ios-build` **pre-release** (never "Latest", so this endpoint is untouched); the app shows the same banner and opens TestFlight when that build is newer than its own.
 
 
 ## Automatic releases from `main`
