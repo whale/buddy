@@ -803,6 +803,18 @@ function bumpUid(){ let mx=0; (state.today.items||[]).forEach(i=>{ const m=/^n(\
 // to create and touch() to bump — never hand-roll an item literal without a v.
 const newItem = (text, st) => ({ id:nid(), text:text||'', state:st||'neutral', v:1 });
 const touch   = it => { if(it) it.v=(it.v|0)+1; };
+// committingEdit: a row's blur handler is committing on purpose (Enter/Tab/Escape/click away) —
+// its own render() must NOT re-open that edit, whatever document.activeElement says mid-blur.
+// composingSince: an input method (Japanese, Chinese, dictation) has provisional text in a Today
+// row. A rebuild then would copy the provisional text as real text and the IME would insert its
+// final text on top ("abかな仮名"), so render() waits for compositionend (or blur) instead.
+// Only a LIVE composition defers: the field must still be on the page AND focused. A compositionstart
+// whose end never comes (node replaced, focus moved without a blur, a synthetic event) must not
+// freeze every render for the 15s cap — the 2026-12-19 checker caught exactly that.
+let committingEdit=false, composingSince=0, composingEl=null, renderAfterComposition=false;
+function composingLive(){ return !!(composingSince && composingEl && composingEl.isConnected && document.activeElement===composingEl
+  && composingEl.isContentEditable && Date.now()-composingSince < 15000); }
+function flushRenderAfterComposition(){ composingSince=0; composingEl=null; if(renderAfterComposition){ renderAfterComposition=false; render(); } }
 // A delete records a tombstone (id → when) instead of silently dropping the row, so a
 // later stale push from another device can't bring the deleted task back.
 const tombstone = id => { if(id){ (state.tombstones||(state.tombstones={}))[id]=Date.now(); } };
@@ -3087,6 +3099,8 @@ function playFlip(wrap, prev){
   }
 }
 function render(){
+  if(composingLive()){ renderAfterComposition=true; return; }
+  composingSince=0; composingEl=null;
   pruneStrandedBlanks();
   const lvl=warnLevel();
   drawer.classList.toggle('lvl1', lvl===1);
@@ -3324,7 +3338,34 @@ function fillFromRestartStash(){
 // Renders the live task list into `wrap`. Exactly ONE empty "Add" row trails the
 // list in both the drawer and the morning (whale 2026-07-17). Same rows, same
 // behaviours (cycle/edit/sleep/remove, escalation colours) in both places.
+// Caret offset (in characters) of the selection end inside `el`, or null.
+function caretOffsetIn(el){
+  const s=window.getSelection(); if(!s || !s.rangeCount) return null;
+  const r=s.getRangeAt(0); if(!el.contains(r.endContainer)) return null;
+  const pre=document.createRange(); pre.selectNodeContents(el); pre.setEnd(r.endContainer, r.endOffset);
+  return pre.toString().length;
+}
+function placeCaretIn(el, off){
+  const r=document.createRange(), t=el.firstChild;
+  if(off!=null && t && t.nodeType===3 && el.childNodes.length===1){ r.setStart(t, Math.min(off, t.length)); r.collapse(true); }
+  else { r.selectNodeContents(el); r.collapse(false); }
+  const s=window.getSelection(); s.removeAllRanges(); s.addRange(r);
+}
 function renderToday(wrap=todayWrap, morning=false){
+  // KEEP A LIVE EDIT ALIVE ACROSS THE REBUILD (field report 2026-12-19: "it didn't save the task
+  // I added"). This function rebuilds every row, and anything can call render() while you type —
+  // most often the Donezo morph 1.2s after you tick a task off, then click Add and start typing.
+  // The focused field was torn out mid-word: the typing so far stayed, but every later keystroke
+  // landed on the global key layer — 'a' opened a NEW row, so "Call the dentist about Tuesday"
+  // became "Call the dentis" + "bout Tuesday". Remember the field (raw text — it.text is trimmed,
+  // so a trailing space would be lost — and the caret) and re-open it on the rebuilt row below.
+  const ae=document.activeElement;
+  // Only while this list is the one on screen: a sheet opening over Today (Future/Done, e.g. from
+  // the sync notice's button, whose mousedown keeps focus) must not leave typing aimed at a row
+  // hidden underneath it.
+  const liveEdit=(!committingEdit && ae && ae.isContentEditable && ae.dataset && ae.dataset.tid && wrap.contains(ae) && (morning || !state.histOpen))
+    ? { tid:ae.dataset.tid, raw:ae.textContent, caret:caretOffsetIn(ae), start:ae.dataset.editStart } : null;
+  if(liveEdit) ae.dataset.torn='1';   // its blur (Chromium fires one on removal) must not commit/render
   wrap.innerHTML='';
   // Donezo (completed past the savor beat) sort to the TOP, newest first; active work below.
   // Boss-Mode-cleared completions (clearedAt) are hidden from Today — they still live in
@@ -3372,12 +3413,18 @@ function renderToday(wrap=todayWrap, morning=false){
     // native mousedown focus + position the caret.
     txt.addEventListener('mousedown',()=>{ if(editingId===it.id || it.state==='done') return; kbActive=false; cursor=idx; editingId=it.id; txt.dataset.editStart=it.text||''; txt.setAttribute('contenteditable','true'); txt.classList.remove('empty'); });
     txt.addEventListener('input',()=>{ it.text=txt.textContent.trim(); });
+    txt.addEventListener('compositionstart',()=>{ composingSince=Date.now(); composingEl=txt; });
+    txt.addEventListener('compositionend',()=>{ it.text=txt.textContent.trim(); setTimeout(flushRenderAfterComposition,0); });
     // Enter COMMITS the edit, nothing more. stopPropagation is LOAD-BEARING:
     // blur() clears editingId synchronously, so without it this same keypress
     // bubbles to the global key layer, which then reads Enter as "cycle the
     // cursored task" and marks it done (field reports 2026-07-10 ×2).
     // Tab commits AND hops to the next active row's edit (Shift+Tab = previous).
     txt.addEventListener('keydown',e=>{
+      // IME confirm-Enter (Japanese/Chinese input, dictation's provisional text): WebKit reports it
+      // as keyCode 229, not always isComposing. That Enter belongs to the input method, not to us —
+      // ending the edit there cut the task mid-composition. Same guard the Future rows already have.
+      if(e.isComposing || e.keyCode===229){ e.stopPropagation(); return; }
       if(e.key==='Enter'){ e.preventDefault(); e.stopPropagation(); txt.blur(); return; }
       if(e.key==='Tab'){
         e.preventDefault(); e.stopPropagation();
@@ -3398,12 +3445,15 @@ function renderToday(wrap=todayWrap, morning=false){
     // listener keeps it.text live during typing, so comparing against it always
     // said "unchanged" and the finished edit kept its old v (which let a mid-edit
     // wire echo win the equal-v merge tiebreak and truncate the text).
-    txt.addEventListener('blur',()=>{ const started = txt.dataset.editStart!==undefined ? txt.dataset.editStart : it.text; delete txt.dataset.editStart; it.text=txt.textContent.trim(); txt.removeAttribute('contenteditable');
+    txt.addEventListener('blur',()=>{ if(txt.dataset.torn) return;   // torn out by a rebuild that re-opened the edit on the new row
+      const started = txt.dataset.editStart!==undefined ? txt.dataset.editStart : it.text; delete txt.dataset.editStart; it.text=txt.textContent.trim(); txt.removeAttribute('contenteditable');
       // Only relinquish the guard if it still points at THIS row. A rebuilt row's blur can land
       // LATE (Chromium fires it when the node is removed; WebKit doesn't), and by then the user
       // may already be editing a different row — clearing it blindly killed that new edit and ate
       // the keystrokes (skeptic 2026-08-11: "click a task, click Add, type" lost the text).
-      if(editingId===it.id) editingId=null; if(!it.text){ tombstone(it.id); state.items=state.items.filter(x=>x.id!==it.id); } else if(it.text!==started){ touch(it); } render(); });
+      if(editingId===it.id) editingId=null; if(!it.text){ tombstone(it.id); state.items=state.items.filter(x=>x.id!==it.id); } else if(it.text!==started){ touch(it); }
+      composingSince=0; composingEl=null; renderAfterComposition=false;
+      committingEdit=true; try{ render(); } finally{ committingEdit=false; } });
     row.appendChild(txt);
 
     // Right action column reveals on hover (like before). Editing is now click-the-text
@@ -3465,6 +3515,18 @@ function renderToday(wrap=todayWrap, morning=false){
     add.addEventListener('mousedown',e=>e.preventDefault());   // keep the click from stealing focus
     add.addEventListener('click',()=>{ addAndEdit(); });
     wrap.appendChild(add);
+  }
+  if(liveEdit){
+    const it=state.items.find(x=>x.id===liveEdit.tid);
+    const el=it && it.state!=='done' ? [...wrap.querySelectorAll('[data-tid]')].find(x=>x.dataset.tid===liveEdit.tid) : null;
+    if(el){
+      el.textContent=liveEdit.raw;
+      if(liveEdit.start!==undefined) el.dataset.editStart=liveEdit.start;
+      el.setAttribute('contenteditable','true'); el.classList.remove('empty');
+      editingId=it.id;
+      el.focus({preventScroll:true});
+      placeCaretIn(el, liveEdit.caret);
+    }
   }
 }
 
@@ -4273,6 +4335,11 @@ $('#devMorning').addEventListener('click',showMorning);
    ==================================================================== */
 let justAddedId=null;            // the one row that should play the enter animation
 function addAndEdit(){
+  // Clicking Add while editing another row (its mousedown is preventDefault'ed, so that row never
+  // blurs on its own) means "done with that one". Commit it now: render() keeps a live edit open
+  // across rebuilds, so leaving it focused would re-open the OLD row and race the new row's editor.
+  const cur=document.activeElement;
+  if(cur && cur.isContentEditable && cur.dataset && cur.dataset.tid) cur.blur();
   // Refusing SILENTLY is what made this unreportable: no row, no message, no log line — the
   // user just presses Return and nothing happens. Say so in the diagnostics at least.
   if(activeCount()>=taskLimit()){ diag('add-blocked-cap', {n:activeCount()}); return; }
@@ -5238,6 +5305,16 @@ window.__buddy = {
       ok('load more: the rest revealed on click (40 done)', histBody.querySelectorAll('.hrow').length===40, 'rows='+histBody.querySelectorAll('.hrow').length);
       ok('load more: no button once everything is shown', ![...histBody.querySelectorAll('button')].some(b=>b.textContent.trim()==='Load more'));
       doneShown=DONE_PAGE; state.histOpen=false;          // reset transient UI
+
+      // IME guard (2026-12-19): render() waits only for a LIVE composition. A compositionstart that
+      // never ends on a field that isn't being edited must not freeze rendering.
+      state.today={date:localDate(),morningDone:true,items:[{id:'cs1',text:'compose',state:'neutral',v:1}]};
+      editingId=null; render();
+      const csEl=todayWrap.querySelector('[data-tid="cs1"]');
+      csEl && csEl.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+      state.today.items.push({id:'cs2',text:'after compose',state:'neutral',v:1}); render();
+      ok('ime: a stale compositionstart does not freeze rendering', !!todayWrap.querySelector('[data-tid="cs2"]'));
+      flushRenderAfterComposition();
 
       // Mid-edit sync must never truncate a commit ("Thing" → "Thi", field report
       // 2026-07-10): passes SKIP while editing (no half-typed push), blur bumps v,
@@ -6244,6 +6321,8 @@ const MENUBAR=30;
 const DRAWER_BOTTOM_GAP=12;
 // Serialize geometry updates so a dismissed modal cannot finish expanding later.
 let nativeFitQueue=Promise.resolve();
+let lastSliverFit=null;   // geometry key of the sliver we last applied (see applyNativeFit)
+window.addEventListener('resize', ()=>{ lastSliverFit=null; });
 function nativeFit(mode){
   nativeFitQueue=nativeFitQueue.then(()=>applyNativeFit(mode));
   return nativeFitQueue;
@@ -6269,6 +6348,7 @@ async function applyNativeFit(mode){   // 'full' | 'drawer' | 'sliver'
       // geometry-memory (restore last size/pos) kept restoring bad/tiny values because the
       // save raced the native re-chrome in this shared-window setup — so it's retired here.
       // Reliable per-window frame memory returns with the window split (macOS autosave).
+      lastSliverFit=null;
       await win.setSize(new D.PhysicalSize(sz.width, h));
       await win.setPosition(new D.PhysicalPosition(p.x, p.y + top));
       return;
@@ -6276,9 +6356,19 @@ async function applyNativeFit(mode){   // 'full' | 'drawer' | 'sliver'
     const bottom=Math.round(DRAWER_BOTTOM_GAP*sf);
     const h=sz.height - top - bottom;
     const w=Math.round((mode==='drawer'?DRAWERW:SLIVER)*sf);
+    // Every "cursor left the drawer band" from the native edge watcher calls closeDrawer(), even
+    // when the drawer is already tucked: the 2026-12 diag log shows ~2,300 hides against 24
+    // reveals in six days. Each one re-set the sliver's size AND position on a transparent,
+    // always-on-top window, which can repaint the edge strip. Skip the native calls when the sliver
+    // is already exactly here; any real window resize clears the key (listener below), so a
+    // display change still re-fits.
+    const key=mode==='sliver' ? `sliver|${w}x${h}@${p.x + sz.width - w},${p.y + top}` : null;
+    if(key && key===lastSliverFit) return;
+    lastSliverFit=null;
     await win.setSize(new D.PhysicalSize(w, h));
     await win.setPosition(new D.PhysicalPosition(p.x + sz.width - w, p.y + top));
-  }catch(e){ console.warn('[buddy] nativeFit', e); }
+    lastSliverFit=key;
+  }catch(e){ lastSliverFit=null; console.warn('[buddy] nativeFit', e); }
 }
 // resting state when no morning is up: always show the drawer (edge-reveal deferred)
 // Resting state when no morning is up. Always flash the drawer open on launch so

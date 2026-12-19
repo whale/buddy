@@ -70,7 +70,11 @@ async function pullBucket(url, anon, ownerId) {
   // beside the ciphertext ({active, done, deferred, historyDays} — numbers only).
   // buddy_pull doesn't return stats, so fetch them via a second RPC-free read?
   // No direct table reads exist (RLS) — extend the summary from what we have:
-  if (blob.enc === 1 && typeof blob.ct === "string") {
+  // Any ciphertext envelope counts: wire-1 is {enc:1, iv, ct}; wire-2 (current) is
+  // {wire, crypto, iv, ct, b, writer, minReader} with no `enc` — checking only enc===1
+  // fell through to the plaintext branch and reported "today=0 future=0" for a full
+  // bucket, which reads like the tasks vanished (seen 2026-12-19).
+  if (typeof blob.ct === "string") {
     const s = row.stats || null;   // present if buddy_pull was extended; else null
     return {
       version: row.version,

@@ -12,6 +12,7 @@
     "icons:mac": "bash scripts/icon-qa.sh",
     "icons:qa": "bash scripts/icon-qa.sh",
     "ui:smoke": "NODE_PATH=$(npm root -g) npx playwright test scripts/buddy-ui-smoke.spec.js --reporter=line",
+    "test:flows": "NODE_PATH=$(npm root -g) npx playwright test scripts/buddy-flows.spec.js --reporter=line",
     "test:merge": "NODE_PATH=$(npm root -g) npx playwright test scripts/buddy-merge.spec.js --reporter=line",
     "test:crossbuild": "NODE_PATH=$(npm root -g) npx playwright test scripts/buddy-crossbuild.spec.js --reporter=line",
     "test:edit": "NODE_PATH=$(npm root -g) npx playwright test scripts/buddy-edit-survives.spec.js --browser=webkit --reporter=line && NODE_PATH=$(npm root -g) npx playwright test scripts/buddy-edit-survives.spec.js --browser=chromium --reporter=line",

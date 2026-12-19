@@ -1,0 +1,299 @@
+// Buddy FLOWS — the things Whale actually does, run in a real browser, one screenshot per flow.
+// The checklist this mirrors lives in docs/flows.md (keep the two in step). Run before every PR:
+//
+//   pnpm test:flows          (screenshots → .screenshots/flows/, look at every one)
+//
+// Every bug Whale finds that this missed gets a new flow here, named after the report.
+// Native-only flows (edge reveal over full-screen apps, tray, Morning window, open at login,
+// two real devices) are listed in docs/flows.md as manual checks — a browser can't drive them.
+const { test, expect } = require('@playwright/test');
+const path = require('path');
+
+const APP = 'file://' + path.resolve(__dirname, '../dist/index.html');
+const SHOTS = path.resolve(__dirname, '../.screenshots/flows');
+const shot = (page, name) => page.screenshot({ path: SHOTS + '/' + name + '.png' });
+
+async function boot(page, items = [], extra = {}) {
+  await page.setViewportSize({ width: 452, height: 900 });
+  await page.goto(APP);
+  await page.waitForFunction(() => !!(window.__buddy && window.__buddy.render));
+  await page.evaluate(({ list, extra }) => {
+    const B = window.__buddy;
+    B.suppressSave();
+    document.getElementById('morning').classList.add('hidden');
+    B.state.today = { date: B.localDate(), morningDone: true, items: list.map((t, i) => (
+      { id: 'seed' + i, text: t, state: 'neutral', v: 1, src: null, doneAt: null, doneWord: null })) };
+    if (extra.deferred) B.state.deferred = extra.deferred;
+    B.openDrawer(); B.render();
+  }, { list: items, extra });
+  await page.waitForTimeout(150);
+}
+const texts = page => page.evaluate(() => window.__buddy.state.items.map(i => i.text));
+const items = page => page.evaluate(() => window.__buddy.state.items.map(i => ({ text: i.text, state: i.state })));
+const clickAdd = page => page.evaluate(() =>
+  [...document.querySelectorAll('.addrow')].filter(el => !el.closest('#morning'))[0].click());
+const rowButton = (page, id, title) => page.evaluate(({ id, title }) => {
+  const f = [...document.querySelectorAll(`[data-tid="${id}"]`)].find(e => !e.closest('#morning'));
+  f.parentElement.querySelector(`button[title="${title}"]`).click();
+}, { id, title });
+
+// ---------------------------------------------------------------- add (every path)
+test('F01 add: click Add, type, Enter', async ({ page }) => {
+  await boot(page, ['one']);
+  await clickAdd(page); await page.waitForTimeout(100);
+  await page.keyboard.type('Buy milk', { delay: 30 });
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  expect(await texts(page)).toEqual(['one', 'Buy milk']);
+  await shot(page, 'F01-add-click');
+});
+
+test('F02 add: keyboard "a" opens a new task', async ({ page }) => {
+  await boot(page, ['one']);
+  await page.keyboard.press('a'); await page.waitForTimeout(150);
+  await page.keyboard.type('From the keyboard', { delay: 30 });
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  expect(await texts(page)).toEqual(['one', 'From the keyboard']);
+  await shot(page, 'F02-add-keyboard');
+});
+
+test('F03 add: Tab past the last task chains a new one', async ({ page }) => {
+  await boot(page, ['one']);
+  await page.locator('[data-tid="seed0"]').first().click(); await page.waitForTimeout(100);
+  await page.keyboard.press('Tab'); await page.waitForTimeout(150);
+  await page.keyboard.type('Chained', { delay: 30 });
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  expect(await texts(page)).toEqual(['one', 'Chained']);
+  await shot(page, 'F03-add-tab');
+});
+
+test('F04 add: click Add while editing another task keeps both', async ({ page }) => {
+  await boot(page, ['one', 'two']);
+  await page.locator('[data-tid="seed1"]').first().click(); await page.waitForTimeout(100);
+  await page.keyboard.press('End'); await page.keyboard.type(' edited');
+  await clickAdd(page); await page.waitForTimeout(180);
+  await page.keyboard.type('third', { delay: 30 });
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  expect(await texts(page)).toEqual(['one', 'two edited', 'third']);
+  await shot(page, 'F04-add-while-editing');
+});
+
+// Bug 2026-12-19 "Buddy didn't save the task I added": tick one off, click Add, type at a normal
+// pace — the Donezo morph re-rendered mid-word and split/ate the new task.
+test('F05 add: typing through the Donezo morph keeps the whole task (bug 2026-12-19)', async ({ page }) => {
+  await boot(page, ['one', 'two']);
+  await rowButton(page, 'seed0', 'Mark done'); await page.waitForTimeout(150);
+  await clickAdd(page); await page.waitForTimeout(100);
+  await page.keyboard.type('Call the dentist about Tuesday', { delay: 90 });
+  await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  expect(await texts(page)).toEqual(['one', 'two', 'Call the dentist about Tuesday']);
+  await shot(page, 'F05-add-through-donezo');
+});
+
+// Same bug, any background render (sync adopt, notice, timer): keystrokes, a trailing space and
+// the caret position all survive.
+test('F06 add: a background render mid-typing loses nothing (bug 2026-12-19)', async ({ page }) => {
+  await boot(page, ['one']);
+  await clickAdd(page); await page.waitForTimeout(100);
+  await page.keyboard.type('Helo ', { delay: 20 });
+  await page.evaluate(() => window.__buddy.render());
+  await page.keyboard.type('world', { delay: 20 });
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowLeft');
+  await page.evaluate(() => window.__buddy.render());
+  await page.keyboard.type('l');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  expect(await texts(page)).toEqual(['one', 'Hello world']);
+  await shot(page, 'F06-add-through-render');
+});
+
+// Japanese / Chinese input and dictation confirm with Enter (WebKit: keyCode 229). That Enter
+// belongs to the input method; it must not end the edit.
+test('F07 add: input-method confirm-Enter does not end the edit (bug 2026-12-19)', async ({ page }) => {
+  await boot(page, ['one']);
+  await clickAdd(page); await page.waitForTimeout(100);
+  await page.keyboard.type('kanji');
+  const still = await page.evaluate(() => {
+    const el = document.activeElement;
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }));
+    return document.activeElement === el;
+  });
+  expect(still).toBe(true);
+  await page.keyboard.press('Enter'); await page.waitForTimeout(150);
+  expect(await texts(page)).toEqual(['one', 'kanji']);
+  await shot(page, 'F07-add-ime-enter');
+});
+
+test('F08 add: the drawer tucking away mid-typing still saves the task', async ({ page }) => {
+  await boot(page, ['one']);
+  await clickAdd(page); await page.waitForTimeout(100);
+  await page.keyboard.type('Half typed', { delay: 20 });
+  await page.evaluate(() => window.closeDrawer());
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.__buddy.render());   // the next render after the tuck
+  expect(await texts(page)).toContain('Half typed');
+  await shot(page, 'F08-add-then-tuck');
+});
+
+test('F09 add: Future Add, type, Enter', async ({ page }) => {
+  await boot(page, ['one']);
+  await page.evaluate(() => { window.openFutureTab(); });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.addFutureAndEdit());
+  await page.waitForTimeout(150);
+  await page.keyboard.type('Someday task', { delay: 30 });
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  const future = await page.evaluate(() => window.__buddy.state.deferred.map(d => d.text));
+  expect(future).toContain('Someday task');
+  await shot(page, 'F09-add-future');
+});
+
+test('F10 add: Morning planner add, then Buddy!', async ({ page }) => {
+  await boot(page, []);
+  await page.evaluate(() => { window.__buddy.state.today.morningDone = false; return window.__buddy.showMorning(); });
+  await page.waitForSelector('#morning:not(.hidden)');
+  await page.waitForTimeout(300);
+  await page.locator('#morningList .addrow').first().click();   // (#morning also holds a hidden "Add undone" row)
+  await page.waitForTimeout(150);
+  await page.keyboard.type('Planned in the morning', { delay: 30 });
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  await shot(page, 'F10-morning-add');
+  expect(await texts(page)).toEqual(['Planned in the morning']);
+  await page.locator('#buddyBtn').click(); await page.waitForTimeout(400);
+  expect(await page.evaluate(() => window.__buddy.state.today.morningDone)).toBe(true);
+});
+
+// ---------------------------------------------------------------- complete / undo / edit / delete
+test('F11 complete a task, it becomes Donezo, then undo', async ({ page }) => {
+  await boot(page, ['one', 'two']);
+  await rowButton(page, 'seed0', 'Mark done'); await page.waitForTimeout(1600);
+  expect((await items(page))[0].state).toBe('done');
+  await shot(page, 'F11-complete-donezo');
+  await page.evaluate(() => window.__buddy.state.items[0].state === 'done' &&
+    window.restoreItem && window.restoreItem('seed0'));
+  await page.waitForTimeout(300);
+  expect((await items(page)).find(i => i.text === 'one').state).not.toBe('done');
+});
+
+test('F12 edit a task in place', async ({ page }) => {
+  await boot(page, ['Old title']);
+  await page.locator('[data-tid="seed0"]').first().click(); await page.waitForTimeout(100);
+  await page.keyboard.press('End'); await page.keyboard.type(' (new)');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(150);
+  expect(await texts(page)).toEqual(['Old title (new)']);
+  await shot(page, 'F12-edit');
+});
+
+test('F13 delete a task', async ({ page }) => {
+  await boot(page, ['keep', 'remove me']);
+  await rowButton(page, 'seed1', 'Remove'); await page.waitForTimeout(200);
+  expect(await texts(page)).toEqual(['keep']);
+  await shot(page, 'F13-delete');
+});
+
+// ---------------------------------------------------------------- Today ↔ Future
+test('F14 send a task from Today to Future', async ({ page }) => {
+  await boot(page, ['stay', 'later']);
+  await rowButton(page, 'seed1', 'Move to Future'); await page.waitForTimeout(250);
+  expect(await texts(page)).toEqual(['stay']);
+  expect(await page.evaluate(() => window.__buddy.state.deferred.map(d => d.text))).toContain('later');
+  await shot(page, 'F14-today-to-future');
+});
+
+test('F15 send a task from Future to Today', async ({ page }) => {
+  await boot(page, ['one'], { deferred: [{ id: 'fut1', text: 'From the future', wake: '', v: 1 }] });
+  await page.evaluate(() => window.addDeferredToToday('fut1')); await page.waitForTimeout(250);
+  expect(await texts(page)).toContain('From the future');
+  await shot(page, 'F15-future-to-today');
+});
+
+// ---------------------------------------------------------------- persistence, drawer, levels
+test('F16 tasks survive a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 452, height: 900 });
+  await page.goto(APP);
+  await page.waitForFunction(() => !!(window.__buddy && window.__buddy.render));
+  await page.evaluate(() => window.__buddy.clear());   // clear() also stops the unload flush re-writing it
+  await page.goto(APP);
+  await page.waitForFunction(() => !!(window.__buddy && window.__buddy.render));
+  await page.evaluate(() => { document.getElementById('morning').classList.add('hidden');
+    window.__buddy.state.today.morningDone = true; window.__buddy.openDrawer(); window.__buddy.render(); });
+  await clickAdd(page); await page.waitForTimeout(100);
+  await page.keyboard.type('Persist me', { delay: 20 });
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  await page.evaluate(() => window.__buddy.flush());
+  await page.goto(APP);
+  await page.waitForFunction(() => !!(window.__buddy && window.__buddy.render));
+  expect(await texts(page)).toEqual(['Persist me']);
+  await page.evaluate(() => { document.getElementById('morning').classList.add('hidden'); window.__buddy.openDrawer(); window.__buddy.render(); });
+  await page.waitForTimeout(500);
+  await shot(page, 'F16-reload');
+});
+
+test('F17 drawer: pointer at the right edge reveals it, leaving tucks it', async ({ page }) => {
+  await boot(page, ['one']);
+  await page.evaluate(() => window.closeDrawer()); await page.waitForTimeout(400);
+  await page.mouse.move(100, 400); await page.mouse.move(451, 400); await page.waitForTimeout(800);
+  const open = await page.evaluate(() => !document.getElementById('drawer').classList.contains('translate-x-full'));
+  expect(open).toBe(true);
+  await shot(page, 'F17-edge-reveal');
+});
+
+test('F18 escalation levels lvl0 / lvl1 / lvl2 render (look at the three shots)', async ({ page }) => {
+  for (const [n, name] of [[4, 'lvl0'], [5, 'lvl1'], [6, 'lvl2']]) {
+    await boot(page, Array.from({ length: n }, (_, i) => 'Task ' + (i + 1)));
+    await page.evaluate(() => window.__buddy.render());
+    await page.waitForTimeout(150);
+    expect(await page.evaluate(() => window.__buddy.warnLevel())).toBe(name === 'lvl0' ? 0 : name === 'lvl1' ? 1 : 2);
+    await shot(page, 'F18-' + name);
+  }
+});
+
+// Bug 2026-12-19 "something flashes": every time the cursor left the right-edge band, the native
+// edge watcher asked an ALREADY-tucked drawer to close, and each close re-set the sliver window's
+// size + position (~2,300 times in six days). A repeat must not touch the native window.
+test('F19 tucked drawer: repeated hides do not re-size the native window (bug 2026-12-19)', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__calls = [];
+    const win = { label: 'main', setSize: async () => { window.__calls.push('size'); }, setPosition: async () => { window.__calls.push('pos'); },
+      setFocus: async () => {}, show: async () => {}, hide: async () => {} };
+    window.__TAURI__ = {
+      core: { invoke: async () => null },
+      event: { listen: async () => () => {}, emit: async () => {} },
+      window: { getCurrentWindow: () => win, currentMonitor: async () => ({ size: { width: 3024, height: 1964 }, position: { x: 0, y: 0 }, scaleFactor: 2 }) },
+      dpi: { PhysicalSize: function (w, h) { this.width = w; this.height = h; }, PhysicalPosition: function (x, y) { this.x = x; this.y = y; } },
+    };
+  });
+  await page.setViewportSize({ width: 452, height: 900 });
+  await page.goto(APP);
+  await page.waitForFunction(() => !!(window.__buddy && window.__buddy.render));
+  await page.waitForTimeout(2500);   // boot shows the drawer, then tucks it to the sliver
+  const r = await page.evaluate(async () => {
+    await window.nativeFit('sliver');
+    window.__calls.length = 0;
+    for (let i = 0; i < 5; i++) await window.nativeFit('sliver');
+    const repeats = window.__calls.length;
+    await window.nativeFit('drawer'); await window.nativeFit('sliver');
+    return { repeats, realChange: window.__calls.length };
+  });
+  expect(r.repeats, 'a tucked drawer re-sized the native window').toBe(0);
+  expect(r.realChange, 'drawer → sliver must still resize').toBe(4);
+});
+
+// Japanese typing while the list re-draws (found by the 2026-12-19 review): the rebuild must wait
+// for the input method, or its provisional text is copied as real text (or, before, lost).
+// Chromium only — it drives the input method through the browser's debugging protocol.
+test('F20 add: Japanese input survives a re-draw mid-conversion (bug 2026-12-19)', async ({ page, browserName }) => {
+  test.skip(browserName && browserName !== 'chromium', 'needs Chromium IME emulation');
+  await boot(page, ['one']);
+  await page.evaluate(() => window.addAndEdit()); await page.waitForTimeout(150);
+  await page.keyboard.type('ab');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: 'かな', selectionStart: 2, selectionEnd: 2 });
+  await page.evaluate(() => window.__buddy.render());
+  await cdp.send('Input.insertText', { text: '仮名' });
+  await page.waitForTimeout(100);
+  await page.keyboard.type('x');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(200);
+  expect(await texts(page)).toEqual(['one', 'ab仮名x']);
+  await shot(page, 'F20-add-japanese');
+});
+
+// Two-device sync is `pnpm sync:live` (real backend, throwaway key) — see docs/flows.md.

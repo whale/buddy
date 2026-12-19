@@ -15,6 +15,8 @@ touches colors" still runs the interaction pass on its platform — the
       write "n/a — trivial".
 - [ ] `pnpm ui:smoke` — 4/4 (wraps `__buddy.smokeTest()`: add/edit/Enter/Tab,
       escalation colors incl. lvl1 red pattern, merge suite, mid-edit sync guard)
+- [ ] `pnpm test:flows` — Whale's real flows (`docs/flows.md`), then LOOK at every
+      screenshot in `.screenshots/flows/`. Every bug he finds gets a flow.
 - [ ] `pnpm test:merge` — prints EVERY failing assertion in `mergeTest`/`syncTest`/
       `skewTest` by name. `sync:validate` only reports the aggregate, which is
       useless while iterating on merge logic.

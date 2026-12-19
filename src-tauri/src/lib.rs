@@ -240,12 +240,52 @@ static MORNING_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 // the overlay lifecycle even if the overlay webview is broken/deaf (RULE 3; this
 // class of bug shipped invisible for six days). Privacy rules apply: no content.
 fn diag_native(app: &AppHandle, evt: &str, extra: &str) {
-    let t = std::time::SystemTime::now()
+    let ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
+        .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
+    // Same ISO-8601 UTC shape the webview's diag() writes ("2026-12-19T02:10:56.105Z").
+    // Native lines used to carry raw epoch-ms strings, so `pnpm diag` printed two clock
+    // formats side by side and a merged timeline couldn't be sorted.
+    let t = iso_utc_ms(ms);
     let comma = if extra.is_empty() { "" } else { "," };
     let _ = append_event(app.clone(), format!("{{\"t\":\"{t}\",\"evt\":\"{evt}\"{comma}{extra}}}"));
+}
+
+/// Epoch milliseconds → "YYYY-MM-DDTHH:MM:SS.mmmZ" (UTC), no date crate needed.
+/// Days → civil date is Howard Hinnant's `civil_from_days`.
+fn iso_utc_ms(ms: u64) -> String {
+    let secs = ms / 1000;
+    let (days, sod) = ((secs / 86_400) as i64, secs % 86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z",
+        sod / 3600,
+        (sod % 3600) / 60,
+        sod % 60,
+        ms % 1000
+    )
+}
+
+#[cfg(test)]
+mod diag_time_tests {
+    use super::iso_utc_ms;
+    #[test]
+    fn formats_like_js_to_iso_string() {
+        assert_eq!(iso_utc_ms(0), "1970-01-01T00:00:00.000Z");
+        // An edge-alive line from the 2026-12-19 field log (JS: new Date(1797645979147).toISOString()).
+        assert_eq!(iso_utc_ms(1_797_645_979_147), "2026-12-19T02:06:19.147Z");
+        assert_eq!(iso_utc_ms(951_782_400_000), "2000-02-29T00:00:00.000Z"); // leap day
+        assert_eq!(iso_utc_ms(1_798_761_599_999), "2026-12-31T23:59:59.999Z");
+    }
 }
 
 /// The OS cursor in logical points (global display coordinates, origin at the
@@ -1295,12 +1335,13 @@ pub fn run() {
             } else {
                 tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png")).expect("tray icon")
             };
-            let _tray = TrayIconBuilder::with_id("buddy-tray")
-                .icon(tray_icon)
-                // Release icon is black-on-transparent → templated so macOS tints it for
-                // light/dark menu bars. The dev (red) icon must NOT be templated, or the
-                // red would be flattened to monochrome.
-                .icon_as_template(!dev)
+            // Release icon is black-on-transparent → templated so macOS tints it for
+            // light/dark menu bars. The dev (red) icon must NOT be templated, or the
+            // red would be flattened to monochrome. (`icon_templated` replaces the
+            // `icon(..).icon_as_template(bool)` pair, deprecated in Tauri 2.13.)
+            let tray = TrayIconBuilder::with_id("buddy-tray");
+            let tray = if dev { tray.icon(tray_icon) } else { tray.icon_templated(tray_icon) };
+            let _tray = tray
                 .tooltip(if dev { "Dev Buddy" } else { "Buddy" })
                 .menu(&menu)
                 // A normal (left) click opens the menu. Buddy itself is summoned by
