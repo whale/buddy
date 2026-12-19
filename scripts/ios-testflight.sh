@@ -13,6 +13,31 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ASC="node scripts/buddy-asc-builds.mjs"
 
+# Tell running iPhones a newer build exists (their "Update ready" banner → TestFlight).
+# A tiny PUBLIC file, no secret: ios-latest.json on the `ios-build` PRE-release of the public
+# repo. A pre-release is never GitHub's "latest", so the Mac updater's
+# releases/latest/download/latest.json is untouched. Skipped for internal-only builds (the
+# Friends group wouldn't have them). Never fails the release: the build is already live.
+publish_ios_pointer() {
+  local line="$1" build version tmp
+  if [ "${BETA_INTERNAL_ONLY:-}" = "1" ]; then echo "▸ internal-only build — not announcing it to iPhones."; return 0; fi
+  build="$(printf '%s' "$line" | awk '{print $2}')"
+  version="$(printf '%s' "$line" | awk '{print $3}' | sed 's/^v//')"
+  case "$build" in ''|*[!0-9]*) echo "⚠️  couldn't read the build number from: $line — iPhones won't see a banner for it."; return 0 ;; esac
+  tmp="$(mktemp -d)" || { echo "⚠️  no temp folder — iPhones won't see a banner for build $build."; return 0; }
+  printf '{"build":%s,"version":"%s"}\n' "$build" "$version" > "$tmp/ios-latest.json"
+  if ! gh release view ios-build >/dev/null 2>&1; then
+    gh release create ios-build --prerelease --latest=false --title "iOS build pointer" \
+      --notes "Not a Mac release. Holds ios-latest.json, which tells the iPhone app a newer TestFlight build exists." || true
+  fi
+  if gh release upload ios-build "$tmp/ios-latest.json" --clobber; then
+    echo "▸ iPhones will now offer build $build (ios-latest.json updated)."
+  else
+    echo "⚠️  couldn't update ios-latest.json — iPhones won't see a banner for build $build."
+  fi
+  rm -rf "$tmp"
+}
+
 echo "▸ baseline — Apple's current latest build:"
 BEFORE="$($ASC | head -1 || true)"
 echo "    ${BEFORE:-<none>}"
@@ -29,6 +54,7 @@ for i in $(seq 1 20); do
   if [ -n "$AFTER" ] && [ "$AFTER" != "$BEFORE" ]; then
     echo "✅ CONFIRMED on TestFlight by App Store Connect:"
     echo "    $AFTER"
+    publish_ios_pointer "$AFTER"
     exit 0
   fi
   sleep 60

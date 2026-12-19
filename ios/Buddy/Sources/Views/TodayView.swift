@@ -14,6 +14,8 @@ struct TodayView: View {
     // Sync (P2/P3): created once on appear; drives pull-on-foreground + debounced push.
     @State private var sync: SyncEngine?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @State private var updates = AppUpdateChecker()   // "Update ready" when TestFlight has a newer build
 
     // Sheets
     @State private var showHistory  = false
@@ -93,6 +95,7 @@ struct TodayView: View {
                 .animation((showHistory || showSettings) ? nil : .easeInOut(duration: 0.2), value: activeCount)   // background tint only
 
             VStack(spacing: 8) {          // gap-2 between the cards
+                updateCard                // "Buddy x.y.z is ready" → TestFlight (mirror of the Mac banner)
                 syncNoticeCard            // "N tasks moved to Future on sync" (synced, dismissible)
                 headerCard                // date only
                 // Settings/History slide up over the LIST card; the header + bottom bar stay put.
@@ -193,6 +196,11 @@ struct TodayView: View {
             if ScreenshotHarness.activeFixture == "peer-unlinked" { sync?.peerUnlinked = true }
             #endif
             sync?.syncOnForeground()
+            #if DEBUG
+            if ScreenshotHarness.activeFixture == nil { await updates.check() }   // no network under a fixture
+            #else
+            await updates.check()
+            #endif
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -210,6 +218,11 @@ struct TodayView: View {
                 store.performRolloverIfNeeded()
                 store.sweepStrandedBlanks()                     // an untitled row left by an interrupted add must not hold a cap slot
                 sync?.syncOnForeground()                        // pull + go live on foreground
+                #if DEBUG
+                if ScreenshotHarness.activeFixture == nil { Task { await updates.check() } }
+                #else
+                Task { await updates.check() }                  // a new TestFlight build shows on the next open
+                #endif
             }
             else {
                 // TRUE backgrounding (not a transient .inactive from Control Center, the
@@ -260,6 +273,52 @@ struct TodayView: View {
     private var numeralFont: UIFont {
         UIFont(name: "Geist-Medium", size: 62) ?? .systemFont(ofSize: 62, weight: .medium)
     }
+    // "Update ready" — mirror of the Mac's #updateBanner (dist/index.html): 34pt round icon in the
+    // CTA colours with the download glyph, 15pt semibold title + 14pt dim line, an Update pill,
+    // 24pt card. Same tokens (ink / ink-dim / sel-bg / sel-ink) so it follows lvl0/1/2. iOS can't
+    // install itself, so the button says "Update" (Apple's own word in TestFlight and the App Store) and opens Buddy in TestFlight.
+    @ViewBuilder private var updateCard: some View {
+        if let m = updates.available {
+            HStack(alignment: .center, spacing: 12) {
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.down.to.line")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.selInk)
+                        .frame(width: 34, height: 34)
+                        .background(theme.selBg, in: Circle())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(AppUpdate.title(for: m, installedVersion: AppUpdate.installedVersion))
+                            .font(.geist(15, .semibold)).tracking(-0.3)
+                            .foregroundStyle(theme.ink)
+                            .lineLimit(1)
+                        Text("A new version is available")
+                            .font(.geist(14, .regular)).tracking(-0.26)
+                            .foregroundStyle(theme.inkDim)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    BuddyDiag.log("update-install", ["build": m.build])
+                    openURL(AppUpdate.testFlightURL)
+                } label: {
+                    Text("Update")
+                        .font(.geist(14, .medium)).tracking(-0.28)
+                        .foregroundStyle(theme.selInk)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(theme.selBg, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("update-install")
+            }
+            .padding(.horizontal, 24).padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+            .buddyCard(fill: theme.cardBackground, shadow: theme.level != .lvl2)
+            .accessibilityIdentifier("update-banner")
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+
     // "N tasks moved to Future on sync" — a synced, dismissible banner (Mac parity). Almost
     // always shows at lvl2 (6 active → red), so every colour rides the escalation theme.
     @ViewBuilder private var syncNoticeCard: some View {

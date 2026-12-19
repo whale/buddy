@@ -1,9 +1,10 @@
 # Status — Buddy
 
-_Last updated: 2026-12-19 (macOS 27.3 check, branch fix/buddy-os27-1219)_
+_Last updated: 2026-12-19 (update prompt, branch fix/buddy-update-prompt)_
 
 ## Next
 
+00. Whale decides on fix/buddy-update-prompt: merging = Mac 0.4.47, whose banner then finds the NEXT release within 20 min / on wake / on reveal. Installed 0.4.45 still has the old 3-hour timer, so it finds 0.4.46 on its own within ~3 awake hours. The iPhone banner needs one iOS build (`pnpm ios:beta`), and only the build AFTER that can be announced to it (ios:beta publishes `ios-latest.json` to the `ios-build` pre-release).
 0. Whale decides on the macOS 27.3 PR (fix/buddy-os27-1219): merge = Mac 0.4.46 release. No iOS code changed, so no iOS build is owed for it. After it installs: open Buddy, confirm tasks + iPhone pairing are still there (Tauri 2.13 changed the page URL to `tauri://localhost/`), tray click opens the menu, edge reveal works.
 1. Whale checks the "Sent to today!" fix on both devices: update Mac (0.4.45 includes it) and iPhone to TestFlight build 51, send a Future task to Today, close the panel/screen, reopen — the row is gone on both; the 4 old stuck rows go after the first open+close.
 2. Whale checks the edge reveal and drawer still behave on 0.4.45 (core-graphics 0.24→0.25 bump; compiled + tests passed, not run natively).
@@ -38,6 +39,10 @@ _Last updated: 2026-12-19 (macOS 27.3 check, branch fix/buddy-os27-1219)_
 ## Log
 
 Newest first. Carried over from the old STATUS.md (original kept in [docs/history/STATUS.md](docs/history/STATUS.md)). The "Useful commands" block moved to AGENTS.md.
+
+### Fix — 2026-12-19 — "I'm not seeing the update; I shouldn't have to quit Buddy"
+
+0.4.46's latest.json, platforms and signature check out against the app's public key (verified with Ed25519 + BLAKE2b; it is GitHub's Latest release). The installed 0.4.45 had simply not looked yet: it checks 2.5 s after launch, every 3 hours (a timer that stops while the Mac sleeps) and on window focus, which the panel almost never gets; the release was 4 minutes old. Failures were also invisible (trace() goes to stderr). Now: a 1-minute wall-clock tick checks every 20 min, plus on wake/unlock and every panel reveal (60 s throttle, retry in 2 min after a failure), failures and a 6-hourly "none" go to the diag log, main window only, Install saves state first. iOS: new "Update ready" card mirroring the Mac banner, opens Buddy in TestFlight when `ios-latest.json` names a newer build. Flows 23/23 (new F21 timer/wake/reveal/Install), smokeTest 62/62, cargo test pass, iOS logic checked with a macOS harness (Xcode not run).
 
 ### Fix — 2026-12-19 — "didn't save the task I added" + "something flashes"
 

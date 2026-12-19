@@ -2699,6 +2699,7 @@ function clearSentFuture(all=false){
 /* ----------------------- drawer open / close --------------------- */
 let openTimer=null, closeTimer=null, shrinkTimer=null;
 let updateBannerHold=false;   // while an "update ready" banner is up, keep the drawer open so it's actually SEEN
+let updateKick=()=>{};        // set by the update banner: check for a new version (throttled) — called on every reveal
 // NATIVE ONLY: on Mac, morning is a SEPARATE window, so the main window's morningUp()
 // (which checks THIS window's #morning) can't tell the planner is up. This flag lets the
 // main window's guards (update banner, tray reveal/toggle/settings) know morning is showing
@@ -2721,6 +2722,7 @@ function openDrawer(takeFocus=true){ if(morningUp()) return;
   }
   // Catch up immediately on reveal — the idle poll is gated off while tucked.
   if(typeof syncNow==='function' && typeof syncStore!=='undefined' && syncStore) syncNow('open');
+  try{ updateKick('reveal'); }catch(_){}   // a new release shows the moment the panel comes out
 }
 // Bring Buddy to the front + make it key so its icons receive hover/clicks even
 // when it reveals over another app (otherwise the foreground app keeps the mouse).
@@ -4727,28 +4729,58 @@ $('#quitBtn')?.addEventListener('click', e=>{ e.stopPropagation();
     if(installing) return; installing=true;
     install.textContent='Updating…'; install.disabled=true; install.classList.add('opacity-70');
     prog.classList.remove('hidden'); requestAnimationFrame(()=>{ bar.style.width='90%'; });
+    diag('update-install', {});
+    // The app relaunches the moment the update lands — save first (a Future field mid-typing
+    // lives only in the DOM) and flush the diag buffer so the click is on record.
+    try{ flushAndWrite(); }catch(_){}
+    try{ diagFlush(); }catch(_){}
     try{ await T().core.invoke('install_update'); /* app relaunches on success */ }
     catch(e){ installing=false; install.textContent='Retry'; install.disabled=false; install.classList.remove('opacity-70');
-      sub.textContent='Update failed — try again'; bar.style.width='0%'; }
+      sub.textContent='Update failed — try again'; bar.style.width='0%';
+      diag('update-install-failed', {err:String((e&&e.message)||e).slice(0,160)}); }
   });
   // Update check. A SINGLE launch check that silently swallowed errors once left an
-  // installed app stranded a full version behind with no banner and no signal. So:
-  // check shortly after launch, AND on a long interval, AND whenever Buddy regains
-  // focus (throttled) — and LOG failures instead of hiding them, so a missed update
-  // shows up in the bug-report logs. Native-only; never blocks boot.
-  let lastCheck=0;
-  async function checkForUpdate(){
-    if(shown) return;                         // already found one — stop polling
+  // installed app stranded a full version behind with no banner and no signal.
+  // Bug 2026-12-19 "I'm not seeing the update — I shouldn't have to quit Buddy": the
+  // follow-up only checked every 3 HOURS plus on window 'focus', and Buddy is an
+  // always-on panel that is almost never focused — and a setInterval's clock stops
+  // while the Mac sleeps, so "3 hours" could mean days. Now:
+  //   · every 20 min by the WALL clock (a 1-minute tick compares Date.now(), so the
+  //     first tick after a sleep catches up instead of waiting out a frozen timer),
+  //   · on wake / screen unlock (buddy://system-resumed),
+  //   · whenever the panel is revealed (openDrawer → updateKick), and on focus,
+  // throttled to one network check a minute. Failures AND the occasional "no update"
+  // go to the diag log (trace() only hits stderr, which the installed app throws away).
+  // Main window only — the morning and confetti windows load this same page.
+  // Native-only; never blocks boot.
+  const UPDATE_EVERY=20*60*1000, UPDATE_MIN_GAP=60*1000;
+  let lastCheck=0, checking=false;
+  async function checkForUpdate(why){
+    if(shown || checking) return;            // already found one — stop polling
+    try{ if(!NATIVE || IS_MORNING_WINDOW || IS_CONFETTI_WINDOW) return; }catch(_){ return; }   // (consts are declared further down)
     const now=Date.now();
-    if(now-lastCheck < 60000) return;         // throttle: at most once a minute
+    if(now-lastCheck < UPDATE_MIN_GAP) return;   // throttle: at most once a minute
     lastCheck=now;
     const t=T(); if(!t||!t.core) return;
-    try{ const ver=await t.core.invoke('check_for_update'); if(ver) show(ver); }
-    catch(e){ try{ t.core.invoke('trace',{msg:'update check failed: '+e}); }catch(_){} }
+    checking=true;
+    try{
+      const ver=await t.core.invoke('check_for_update');
+      if(ver) show(ver);
+      else diagOnce('update-check', {why:'none'}, 6*60*60*1000);   // proof the checks run, ~4 lines a day
+    }catch(e){
+      const err=String((e&&e.message)||e).slice(0,160);
+      try{ t.core.invoke('trace',{msg:'update check failed: '+err}); }catch(_){}
+      diagOnce('update-check-failed', {why:String(why||'?'), err}, 60*60*1000);
+      lastCheck=now-UPDATE_EVERY+2*60*1000;   // offline right after a wake? the timer retries in ~2 min, not 20
+    }finally{ checking=false; }
   }
-  setTimeout(checkForUpdate, 2500);                 // shortly after launch
-  setInterval(checkForUpdate, 3*60*60*1000);        // and every 3 hours while running
-  window.addEventListener('focus', checkForUpdate); // and whenever Buddy regains focus
+  updateKick=checkForUpdate;
+  setTimeout(()=>checkForUpdate('launch'), 2500);   // shortly after launch
+  setInterval(()=>{ if(Date.now()-lastCheck >= UPDATE_EVERY) checkForUpdate('timer'); }, 60*1000);
+  window.addEventListener('focus', ()=>checkForUpdate('focus'));
+  document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') checkForUpdate('visible'); });
+  // Test hook (browser flows simulate the native updater): state + a manual kick.
+  window.__buddyUpdate={ check:checkForUpdate, state:()=>({shown, lastCheck, checking, every:UPDATE_EVERY}) };
 })();
 // morning "Skip today"
 $('#skipToday')?.addEventListener('click', e=>{ e.stopPropagation(); skip(); });
@@ -6237,7 +6269,7 @@ if(NATIVE){
     // ⌘⌥⌃M: raise, then show/hide morning. Hiding uses leaveMorningToDrawer (NOT skip)
     // so a peek-and-close does NOT mark the day planned — the auto-morning can still fire.
     ev.listen('buddy://morning-toggle', ()=> showMorning());   // ⌘⌥⌃M ALWAYS brings the morning planner forward (not a hide-toggle)
-    ev.listen('buddy://system-resumed', ()=> resumeMorningCheck());
+    ev.listen('buddy://system-resumed', ()=>{ resumeMorningCheck(); updateKick('wake'); });
     ev.listen('buddy://morning-closed', async ()=>{
       nativeMorningOpen=false;     // planner window closed → main-window guards back to normal
       diag('morning-closed');

@@ -34,6 +34,7 @@ pnpm sync:live         # two devices on the real backend (needs network)
 | F18 | 4 / 5 / 6 tasks | normal / red text / red drawer (look at all three shots) |
 | F19 | Cursor leaves the edge again and again (bug 2026-12-19, "something flashes") | a tucked drawer doesn't re-size the native window |
 | F20 | Japanese input while the list re-draws (bug 2026-12-19) | the converted text is kept once (Chromium only) |
+| F21 | A new release while Buddy runs (bug 2026-12-19, "I shouldn't have to quit Buddy") | the update banner appears within 20 min, right after a wake, and when the panel is revealed, with no reload; Install hands over to the updater |
 
 ## Native checks (by hand on the installed Mac app, before a release)
 
@@ -45,6 +46,7 @@ pnpm sync:live         # two devices on the real backend (needs network)
 - [ ] Tick a task off, click Add, type a sentence at normal speed: one whole task is saved.
 - [ ] Open at login: quit, log out and in, Buddy comes back.
 - [ ] Pin open + "Give Buddy room" pushes other windows aside (Accessibility granted).
+- [ ] A new release while Buddy is running: the "Buddy x.y.z is ready" banner shows on the next reveal or wake (20 min at most), Install closes Buddy, updates it and opens it again.
 - [ ] After an update: tasks, Future, Done and the iPhone pairing are all still there.
 
 ## Two devices (Mac + iPhone)
