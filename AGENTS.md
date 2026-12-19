@@ -20,6 +20,7 @@ Buddy is a calm macOS menu-bar focus app (plus iOS app and sync backend, by Whal
 pnpm install
 ~/.claude/scripts/with-keys pnpm dev     # tauri dev
 pnpm ui:smoke
+pnpm test:flows   # Whale's real flows (docs/flows.md) — run before every PR, look at every shot in .screenshots/flows/
 ```
 
 Releases: `RELEASE-UPDATER.md`, `RELEASE-CHECKLIST.md`. iOS ships with `~/.claude/scripts/with-keys pnpm ios:beta` (needs `ASC_*` + `BUDDY_CLOUD_*`).

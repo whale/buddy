@@ -39,6 +39,10 @@ _Last updated: 2026-12-19 (macOS 27.3 check, branch fix/buddy-os27-1219)_
 
 Newest first. Carried over from the old STATUS.md (original kept in [docs/history/STATUS.md](docs/history/STATUS.md)). The "Useful commands" block moved to AGENTS.md.
 
+### Fix — 2026-12-19 — "didn't save the task I added" + "something flashes"
+
+Not saved: reproduced in the browser on main. Tick a task off, click Add, type at normal speed: the Donezo change re-draws the list ~1.2s later, tears the text field out mid-word, and the rest of the typing hits shortcuts ('a' opens a new row), so one task comes out cut or split. Any re-draw while typing did the same. Fix: the re-draw re-opens the field with its text and caret; Add commits the row you were editing; an input method's confirm-Enter (keyCode 229) no longer ends the edit. Flashing: not reproduced (needs the native app); the diag log shows ~2,300 native "hide" events against 24 reveals in six days, each re-setting the tucked window's size and position, so those repeats are now skipped. New: `docs/flows.md` + `pnpm test:flows` (19 flows, a screenshot each). Also found (not fixed): iOS writes some tombstones in ms into its seconds map, so they reach the wire 1000× too large (two seen in the Mac state); harmless today, fix needs an iOS build.
+
 ### Check — 2026-12-19 — macOS 27.3 (installed 2026-12-15 16:08 UTC)
 
 Diag log (13–19 Dec): no Buddy crash reports; edge watcher healthy (~54 checks/s, reveals logged); webview timers still every 60s after the update (no WebKit 27.3 hidden-page throttling seen); sync errors only in sleep windows, same before and after the update. Mac, server and stats agree (3 active, 5 Future, 181 history days, v173). The two "missing" Today rows were one completed 18 Dec and one deleted 17 Dec 03:17 UTC (tombstone with a fractional-ms stamp, which points to the iPhone; unverified). Branch fix/buddy-os27-1219: cargo update (Tauri 2.13.1, #181, 6 security alerts), ISO timestamps on native diag lines, tray `icon_templated`, sync doctor reads wire-2 rows (it printed "today=0 future=0" for a full bucket). cargo check/test (debug + release check) pass, smokeTest 61/61 via Playwright MCP.
