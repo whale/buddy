@@ -6,8 +6,6 @@ name: iPhone build
 on:
   pull_request:
     paths: ["ios/**", "design/escalation-tokens.json", ".github/workflows/apple-build.yml"]
-  push:
-    branches: ["claude/github-mac-build"]
   workflow_dispatch:
 
 permissions:
