@@ -1,0 +1,44 @@
+# Builds Buddy for iPhone on GitHub's Mac and runs its unit tests, so nobody's own Mac is needed
+# to check a change. Nothing is signed and nothing ships: TestFlight is still `pnpm ios:beta`.
+# The Mac app has its own workflow (release-mac.yml).
+name: iPhone build
+
+on:
+  pull_request:
+    paths: ["ios/**", "design/escalation-tokens.json", ".github/workflows/apple-build.yml"]
+  push:
+    branches: ["claude/github-mac-build"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make the Xcode project
+        run: |
+          brew install --quiet xcodegen
+          xcodegen generate
+      - name: Pick an iPhone simulator
+        run: |
+          id="$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')"
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+      - name: Build and unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test -project Buddy.xcodeproj -scheme Buddy -only-testing:BuddyTests \
+            -destination "id=$SIMULATOR" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
