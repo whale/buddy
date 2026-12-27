@@ -101,7 +101,7 @@ struct HistoryView: View {
     private func tabCount(_ t: Tab) -> Int {
         switch t {
         case .future: return HistoryModel.futureCount(store.deferred)
-        case .done:   return HistoryModel.doneCount(todayDone: store.doneTasks, history: store.history)
+        case .done:   return HistoryModel.doneCount(todayDone: store.doneTasks, history: store.history, day: store.buddyDay)
         }
     }
 
@@ -140,7 +140,7 @@ struct HistoryView: View {
     // MARK: Done — the first `doneShown` completions (today's count toward it), newest first,
     // struck with a done word; "Load more" adds another page (Mac renderPast).
     @ViewBuilder private var doneBody: some View {
-        let page = HistoryModel.donePage(todayDone: store.doneTasks, history: store.history, shown: doneShown)
+        let page = HistoryModel.donePage(todayDone: store.doneTasks, history: store.history, shown: doneShown, day: store.buddyDay)
         if page.groups.isEmpty {
             emptyState("No completed tasks yet.")
         } else {

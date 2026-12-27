@@ -577,6 +577,9 @@ final class BuddyStore {
         let stored = today.date
         guard stored != cur else { return false }          // same day → restore verbatim
         guard !stored.isEmpty else { today.date = cur; return false }
+        // The clock went BACK (flew west, or the Mac is further east) → keep the later day.
+        // Rolling back fights merge(), which always keeps the calendar-later day (2026-12-27).
+        guard !listIsAhead else { return false }
 
         // Capture the live list BEFORE it is cleared. Carry-forward used to read the freshly
         // archived HISTORY record instead — which throws identity away (history rows keep only
@@ -750,12 +753,27 @@ final class BuddyStore {
     private func newId() -> String { UUID().uuidString }
 
     // MARK: - Date helpers (mirrors Mac's localDate())
+    // Pinned to the Gregorian calendar: these strings are COMPARED (here, in merge() and with the
+    // Mac's), and an iPhone set to the Japanese calendar would otherwise write year 0008.
     static func localDate(_ date: Date = Date()) -> String {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
         f.dateFormat = "yyyy-MM-dd"
-        f.locale = Locale.current
         return f.string(from: date)
     }
+
+    /// The list is dated AHEAD of this phone's calendar (planned in Tokyo, now in New York).
+    /// Mirrors the Mac's listIsAhead(), but only within the two days time zones can explain:
+    /// older builds wrote dates in the phone's own calendar and digits (Thai: 2569), which also
+    /// sort later. Those must roll once onto today's Gregorian date, not stick forever.
+    var listIsAhead: Bool {
+        let limit = Self.localDate(Date().addingTimeInterval(2 * 86400))
+        return today.date > Self.localDate() && today.date <= limit
+    }
+
+    /// The day Buddy is on: the list's own date while it is ahead, else the local date (Mac buddyDay()).
+    var buddyDay: String { listIsAhead ? today.date : Self.localDate() }
 
     private func tomorrowDateString() -> String {
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!

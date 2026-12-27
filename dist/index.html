@@ -978,6 +978,14 @@ function localDate(d=new Date()){
   const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), day=String(d.getDate()).padStart(2,'0');
   return `${y}-${m}-${day}`;
 }
+/* The list can be dated AHEAD of this Mac's calendar: you planned the 27th in Tokyo, then the
+   Mac switched to New York time, where it is still the 26th (or the iPhone is further east).
+   Never roll BACK to the earlier day — merge() keeps the calendar-later day, so the 27th comes
+   straight back and the two fight, re-opening the morning planner on every pass (field report
+   2026-12-27). The list keeps its date and the local calendar catches up within a day. */
+function listIsAhead(){ const d=state.today.date||''; return /^\d{4}-\d\d-\d\d$/.test(d) && d>localDate(); }
+// The day Buddy is on: the list's own date while it is ahead, else the local date.
+function buddyDay(){ return listIsAhead() ? state.today.date : localDate(); }
 
 // Selected (active) state for pin / calendar / settings — the .sel class +
 // CSS variables drive default/hover/selected looks across all 3, per state.
@@ -2526,6 +2534,7 @@ function maybeRollover(){
   const stored=state.today.date;
   if(stored===cur) return false;              // same day → restore verbatim, no morning
   if(!stored){ state.today.date=cur; return false; }
+  if(listIsAhead()){ diagOnce('rollover-held', {list:stored, local:cur}, 3600000); return false; }   // clock went back (time zone) → keep the later day
 
   // Idempotent + date-keyed: if this day is already archived (a second rollover in the
   // same process, or a merged-in record from another device), don't duplicate it — just
@@ -2614,7 +2623,7 @@ let doneShown=DONE_PAGE;
 // Every archived day with done tasks, newest first. Days within the last week read as a
 // weekday; older ones add the date, since paging by items can reach back past a week.
 function doneDays(){
-  const today=localDate(), weekAgo=localDate(new Date(Date.now()-7*86400000));
+  const today=buddyDay(), weekAgo=localDate(new Date(Date.now()-7*86400000));
   return (state.history||[])
     .filter(r=>r && typeof r.date==='string' && r.date<today)
     .sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0)
@@ -3266,7 +3275,7 @@ function restorableRow(it){
   return true;
 }
 function mostRecentRestorableRecord(){
-  const today=localDate();
+  const today=buddyDay();
   return (state.history||[])
     .filter(rec=>rec && typeof rec.date==='string' && rec.date<today && Array.isArray(rec.items))
     .sort((a,b)=> a.date<b.date ? 1 : a.date>b.date ? -1 : 0)
@@ -4060,7 +4069,7 @@ function deleteDeferred(id){ tombstone(id); state.deferred=state.deferred.filter
 function histTabCount(tab){
   if(tab==='future') return (state.deferred||[]).filter(d=>!d.sent && String(d.text||'').trim()).length;
   if(tab==='past'){  // same rule the Done tab renders with (done:true, has text, dated before today) —
-    const today=localDate();   // counted directly: building doneDays()' labels cost ~13ms/render
+    const today=buddyDay();   // counted directly: building doneDays()' labels cost ~13ms/render
     let n=(state.items||[]).filter(it=>it.state==='done').length;
     for(const r of state.history||[]) if(r && typeof r.date==='string' && r.date<today)
       for(const it of r.items||[]) if(it && it.done && String(it.text||'').trim()) n++;
@@ -4166,6 +4175,8 @@ async function setLocalPreference(key, enabled){
 }
 for(const key of ['autoMorning','shortcutEnabled']) $('#'+key+'Btn').addEventListener('click',()=>setLocalPreference(key,!localPreferences[key]));
 window.addEventListener('storage',e=>{ if(e.key===LOCAL_PREFERENCES_KEY) loadLocalPreferences(); });
+// Today still needs planning, and it has actually started here (see listIsAhead).
+function needsMorning(){ return !state.today.morningDone && !listIsAhead(); }
 function maybeShowMorning(reason){
   if(!preferencesReady||!localPreferences.autoMorning||IS_CONFETTI_WINDOW||IS_MORNING_WINDOW) return Promise.resolve();
   diag('morning-auto',{reason}); return showMorning(true);
@@ -4886,13 +4897,19 @@ document.addEventListener('keydown', e=>{
    Boot won't fire at midnight (pinned, always-open drawer), so re-check
    on focus, on tab-visible, and every 60s. Never while editing.
    ==================================================================== */
+let heldAhead=false;   // last check saw the list dated ahead of the calendar (listIsAhead)
 function liveRolloverCheck(){
   T('liveRollover');
   // editingActive() rather than `editingId!==null`: it HEALS a guard left dangling by a render
   // that tore the field out. Testing the raw global meant an UNPAIRED Mac (no sync pass to heal
   // it) stayed wedged forever — no rollover, and the key layer inert (skeptic 2026-08-11).
   if(editingActive() || futureEditLive()) return;   // defer until the edit commits
+  const ahead=listIsAhead(), caughtUp=heldAhead && !ahead;
+  if(ahead!==heldAhead) setDate();
+  heldAhead=ahead;
   const rolled=rolloverAndCarry();           // SAME path as boot — carries unfinished forward + wakes deferred
+  // The held day has now started here. Nothing rolls (the dates match), so ask for the plan once.
+  if(!rolled && caughtUp && needsMorning() && !morningUp()) maybeShowMorning('caught-up');
   if(rolled){
     setDate();
     writeNow();                              // persist the rollover + carry-over immediately
@@ -4914,12 +4931,14 @@ async function resumeMorningCheckInner(){
   T('resumeMorningCheck');
   await refreshFromDurableState('system-resume');
   if(editingId!==null || futureEditLive()) return;   // don't steal/roll while a field is active
+  heldAhead=listIsAhead();
   const rolled=rolloverAndCarry();
-  if(rolled){ setDate(); writeNow(); render(); }
+  setDate();                                         // the zone may have changed without a rollover
+  if(rolled){ writeNow(); render(); }
   // Wake is the moment Buddy must be first. If today is still unplanned — either
   // because rollover just happened, or because an earlier wake/focus event missed
   // its chance — bring Morning forward now.
-  if(!state.today.morningDone) await maybeShowMorning('resume');
+  if(needsMorning()) await maybeShowMorning('resume');
   else render();
   if(syncStore) syncNow('system-resume');
 }
@@ -6273,7 +6292,7 @@ if(NATIVE){
     ev.listen('buddy://morning-closed', async ()=>{
       nativeMorningOpen=false;     // planner window closed → main-window guards back to normal
       diag('morning-closed');
-      await bootReconcileFile();
+      await bootReconcileFile(true);   // closing the planner must never be what re-opens it
       settleNative();
     });
     ev.listen('buddy://toggle', ()=>{ if(morningUp()) return;
@@ -6412,7 +6431,7 @@ function settleNative(){
   setTimeout(()=>{ if(!state.pinned) closeDrawer(); }, 1600);
 }
 
-function bootFinish(recovered){
+function bootFinish(recovered, afterMorning){
   bumpUid();                                 // avoid id collisions with loaded tasks (the Add bug)
   const rolled=rolloverAndCarry();           // same-day → restore; older → archive/advance + carry forward + wake deferred
   if(rolled){
@@ -6443,7 +6462,10 @@ function bootFinish(recovered){
     writeNow();
     return;
   }
-  if(!state.today.morningDone && localPreferences.autoMorning) maybeShowMorning('boot'); else settleNative();
+  // (afterMorning: the planner was just closed — with the red button the day stays unplanned, and
+  // it comes back on the next wake or launch, not under the cursor that closed it. Unless closing
+  // it is what rolled into a new day: that day hasn't been offered yet.)
+  if(needsMorning() && localPreferences.autoMorning && (rolled || !afterMorning)) maybeShowMorning('boot'); else settleNative();
   writeNow();                                // converge localStorage + file mirror to the chosen state
 }
 function boot(){
@@ -6491,7 +6513,7 @@ async function refreshFromDurableState(reason){
   writeNow();                         // converge this webview cache to the durable truth without re-stamping savedAt
   return true;
 }
-async function bootReconcileFile(){
+async function bootReconcileFile(afterMorning=false){
   const fileH=hydrate(migrate(parseRaw(await fileLoad())||{}));
   const recoveryH=hydrate(migrate(parseRaw(await fileLoadRecovery())||{}));
   let recovered=false;
@@ -6522,7 +6544,7 @@ async function bootReconcileFile(){
       T('boot: merged ls+file+recovery (ls '+((lsHydrated&&lsHydrated.savedAt)||0)+' file '+((fileH&&fileH.savedAt)||0)+' recovery '+((recoveryH&&recoveryH.savedAt)||0)+') → items='+state.items.length+' hist='+state.history.length+' recovered='+recovered);
     }
   }
-  bootFinish(recovered);
+  bootFinish(recovered, afterMorning);
 }
 loadLocalPreferences().then(boot);
 

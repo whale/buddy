@@ -367,4 +367,118 @@ test('F21c update banner appears when the panel is revealed (bug 2026-12-19)', a
   expect(await checks(page)).toBe(2);
 });
 
+// Bug 2026-12-27 "I kept pressing Buddy on the full-screen window and it just kept coming back":
+// the Mac went from Japan to US time, where it was still the day before. Buddy rolled the list back
+// a day, the merge brought the later day back, and each close of the planner re-opened it.
+// Two real Buddy pages (drawer + Morning window) share one fake native layer, like the installed app.
+async function bootTwoWindows(context, tz) {
+  await context.route('http://buddy.test/**', r => {
+    const f = path.join(__dirname, '../dist', new URL(r.request().url()).pathname.replace(/^\/$/, '/index.html'));
+    return require('fs').existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404 });
+  });
+  const app = { opens: 0, visible: false, disk: null, wins: {}, tz };
+  const zone = async (p, z) => { p.cdp = p.cdp || await context.newCDPSession(p); await p.cdp.send('Emulation.setTimezoneOverride', { timezoneId: z }); };
+  app.fire = (label, name) => Promise.all(Object.entries(app.wins).filter(([l]) => !label || l === label)
+    .map(([, p]) => p.evaluate(n => window.__fire && window.__fire(n), name)));
+  app.setZone = async z => { app.tz = z; for (const p of Object.values(app.wins)) await zone(p, z); };
+  const open = async label => {
+    const p = app.wins[label] = await context.newPage();
+    await zone(p, app.tz);
+    await p.addInitScript(label => {
+      const on = {}; window.__fire = n => (on[n] || []).forEach(f => f({}));
+      const win = { label, setSize: async () => {}, setPosition: async () => {}, setFocus: async () => {}, show: async () => {}, hide: async () => {} };
+      window.__TAURI__ = {
+        core: { invoke: (cmd, args) => window.__native(cmd, args || {}) },
+        event: { listen: async (n, f) => { (on[n] = on[n] || []).push(f); return () => {}; }, emit: async () => {} },
+        window: { getCurrentWindow: () => win, currentMonitor: async () => ({ size: { width: 1200, height: 800 }, position: { x: 0, y: 0 }, scaleFactor: 1 }) },
+        dpi: { PhysicalSize: function () {}, PhysicalPosition: function () {} },
+      };
+    }, label);
+    await p.goto('http://buddy.test/');
+  };
+  await context.exposeBinding('__native', async (_, cmd, args) => {
+    if (cmd === 'load_state' || cmd === 'load_recovery_state') return app.disk;
+    if (cmd === 'save_state') app.disk = args.blob;
+    if (cmd === 'open_morning_window') { app.opens++; app.visible = true; app.wins.morning ? app.fire('morning', 'buddy://morning-open') : await open('morning'); }
+    if (cmd === 'hide_morning_window') app.close();
+    return null;
+  });
+  app.close = () => { app.visible = false; return app.fire(null, 'buddy://morning-closed'); };   // Buddy!, or the red button
+  await open('main');
+  await expect.poll(() => app.visible && !!app.wins.morning).toBe(true);                         // an unplanned day opens the planner
+  await app.wins.morning.waitForSelector('#morning:not(.hidden)');
+  await app.wins.morning.waitForTimeout(500);
+  return app;
+}
+const listDay = app => app.wins.main.evaluate(() => ({ list: window.__buddy.state.today.date, local: window.__buddy.localDate(), planned: window.__buddy.state.today.morningDone, items: window.__buddy.state.items.map(i => i.text) }));
+
+test('F22 planner stays closed after the Mac moves to an earlier time zone (bug 2026-12-27)', async ({ context, browserName }) => {
+  test.skip(browserName && browserName !== 'chromium', 'needs Chromium time zone emulation');
+  const app = await bootTwoWindows(context, 'Pacific/Kiritimati');   // UTC+14; UTC-11 below is always a day behind
+  await app.wins.morning.locator('#morningList .addrow').first().click();
+  await app.wins.morning.keyboard.type('Planned in Japan'); await app.wins.morning.keyboard.press('Enter');
+  await app.wins.morning.click('#buddyBtn');
+  await expect.poll(async () => (await listDay(app)).planned).toBe(true);
+  const before = await listDay(app);
+
+  await app.setZone('Pacific/Pago_Pago');
+  for (const nudge of ['wake', 'focus', 'close']) {
+    if (nudge === 'wake') await app.fire(null, 'buddy://system-resumed');
+    if (nudge === 'focus') await app.wins.main.evaluate(() => window.dispatchEvent(new Event('focus')));
+    if (nudge === 'close') await app.close();
+    await app.wins.main.waitForTimeout(700);
+    expect(app.opens, 'the planner came back on ' + nudge).toBe(1);
+  }
+  const after = await listDay(app);
+  expect(after.local < before.local, 'the clock really went back a day').toBe(true);
+  expect(after).toEqual({ ...before, local: after.local });          // same day, still planned, same tasks
+  // What you finished "yesterday" in Japan carries this local date: Done must still show it.
+  expect(await app.wins.main.evaluate(() => {
+    window.__buddy.state.history = [{ date: window.__buddy.localDate(), weekday: 'x', items: [{ id: 'h', text: 'Finished in Japan', done: true }] }];
+    const n = [window.histTabCount('past'), window.doneDays().length]; window.__buddy.state.history = []; return n;
+  })).toEqual([1, 1]);
+  await app.wins.main.evaluate(() => window.__buddy.openDrawer()); await app.wins.main.waitForTimeout(500);
+  await shot(app.wins.main, 'F22-time-zone');
+});
+
+test('F23 closing the planner without pressing Buddy! leaves it closed until the next wake (bug 2026-12-27)', async ({ context, browserName }) => {
+  test.skip(browserName && browserName !== 'chromium', 'shares the F22 harness');
+  const app = await bootTwoWindows(context, 'Asia/Tokyo');
+  await app.close(); await app.wins.main.waitForTimeout(900);
+  expect(app.opens, 'closing it re-opened it').toBe(1);
+  await app.wins.main.waitForTimeout(4300);                          // past the 5 s wake throttle
+  await app.fire(null, 'buddy://system-resumed');
+  await expect.poll(() => app.opens).toBe(2);                        // the day is still unplanned → it asks again
+});
+
+// Found by the 2026-12-27 review: a day another device started first (iPhone still in Japan) waits
+// until it starts here, then asks to be planned once, even if the Mac never slept.
+test('F24 an unplanned day from an eastern time zone opens the planner when it starts here', async ({ context, browserName }) => {
+  test.skip(browserName && browserName !== 'chromium', 'shares the F22 harness');
+  const app = await bootTwoWindows(context, 'Pacific/Kiritimati');
+  const focus = async () => { await app.wins.main.evaluate(() => window.dispatchEvent(new Event('focus'))); await app.wins.main.waitForTimeout(700); };
+  await app.setZone('Pacific/Pago_Pago');                            // the list is now a day ahead, and unplanned
+  await app.close(); await app.wins.main.waitForTimeout(500);
+  await app.fire(null, 'buddy://system-resumed'); await app.wins.main.waitForTimeout(700);
+  await focus();
+  expect(app.opens, 'asked to plan a day that has not started here').toBe(1);
+  await app.setZone('Pacific/Kiritimati');                           // the calendar catches up; no wake
+  await focus();
+  expect(app.opens, 'the day started and the planner never came').toBe(2);
+  await app.close(); await focus(); await focus();
+  expect(app.opens, 'asked more than once').toBe(2);
+});
+
+// Same review: the planner left open across midnight. Closing it rolls into a day that has not
+// been offered yet, so that one opens (once).
+test('F25 closing the planner after midnight still offers the new day', async ({ context, browserName }) => {
+  test.skip(browserName && browserName !== 'chromium', 'shares the F22 harness');
+  const app = await bootTwoWindows(context, 'Pacific/Pago_Pago');
+  await app.setZone('Pacific/Kiritimati');                           // the date moves on while it is open
+  await app.close(); await app.wins.main.waitForTimeout(900);
+  expect(app.opens).toBe(2);
+  await app.close(); await app.wins.main.waitForTimeout(900);
+  expect(app.opens, 'came back twice').toBe(2);
+});
+
 // Two-device sync is `pnpm sync:live` (real backend, throwaway key) — see docs/flows.md.

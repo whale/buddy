@@ -20,8 +20,9 @@ enum HistoryModel {
 
     /// Done (n): EXACTLY what the Done tab can show — today's live completions + every archived
     /// done task with text dated before today (the same filter donePage uses, so they never disagree).
-    static func doneCount(todayDone: [BuddyTask], history: [Day], now: Date = Date()) -> Int {
-        let today = BuddyStore.localDate(now)
+    /// `day` = the day Buddy is on (BuddyStore.buddyDay), which can be ahead of the calendar.
+    static func doneCount(todayDone: [BuddyTask], history: [Day], now: Date = Date(), day: String? = nil) -> Int {
+        let today = day ?? BuddyStore.localDate(now)
         return todayDone.count + history.filter { $0.date < today }
             .reduce(0) { $0 + $1.items.filter { $0.done && !isBlank($0.text) }.count }
     }
@@ -42,13 +43,13 @@ enum HistoryModel {
     /// The first `shown` completions, newest first: today's count toward the page, then archived
     /// days (date < today) newest first, cutting mid-day if needed. `hasMore` → show "Load more".
     static func donePage(todayDone: [BuddyTask], history: [Day], shown: Int,
-                         now: Date = Date()) -> (groups: [Group], hasMore: Bool) {
+                         now: Date = Date(), day: String? = nil) -> (groups: [Group], hasMore: Bool) {
         var groups: [Group] = []
         if !todayDone.isEmpty {
             groups.append(Group(id: "today", header: "Today",
                                 lines: todayDone.map { Line(id: $0.id, text: $0.text) }))
         }
-        let today = BuddyStore.localDate(now)
+        let today = day ?? BuddyStore.localDate(now)
         var room = max(0, shown - todayDone.count), total = todayDone.count
         let days = history.filter { $0.date < today }.sorted { $0.date > $1.date }
         for d in days {
