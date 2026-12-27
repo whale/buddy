@@ -1,0 +1,161 @@
+# Sends a version of Buddy for iPhone to TestFlight, from GitHub's Mac. Started by hand only: Actions >
+# TestFlight > Run workflow. Only Whale's own testers get it, never friends. More in docs/TESTFLIGHT.md.
+name: TestFlight
+run-name: "TestFlight: ${{ inputs.branch }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to build and send
+        required: true
+      signing:
+        description: Signing. "cloud" is the fallback in docs/TESTFLIGHT.md
+        type: choice
+        options: [certificate, cloud]
+        default: certificate
+
+permissions:
+  contents: read
+
+# One at a time, so the versions reach Apple in the order of their numbers.
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+env:
+  BRANCH: ${{ inputs.branch }}
+  SIGNING: ${{ inputs.signing }}
+
+jobs:
+  # On a small machine, so a missing secret, a wrong name or a missing app costs no Mac time.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+      build: ${{ steps.check.outputs.build }}
+      app: ${{ steps.entry.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Secrets and branch are there
+        id: check
+        run: .github/testflight.sh check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Only "true" or "false", never the values.
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY != '' }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER != '' }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 != '' }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID != '' }}
+          IOS_DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 != '' }}
+          IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD != '' }}
+          IOS_PROFILES: ${{ secrets.IOS_PROFILES != '' }}
+          BUDDY_CLOUD_URL: ${{ secrets.BUDDY_CLOUD_URL != '' }}
+          BUDDY_CLOUD_ANON_KEY: ${{ secrets.BUDDY_CLOUD_ANON_KEY != '' }}
+      - name: Apple knows the app
+        id: entry
+        run: .github/testflight.sh entry
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+
+  # Runs the chosen branch's code, so it never gets a key. Buddy Cloud's two values aren't keys to keep:
+  # every copy of Buddy has them inside. Xcode 27, because from April 2027 Apple takes only apps built
+  # with it or later: https://developer.apple.com/app-store/submitting/
+  build:
+    needs: check
+    runs-on: xcode-27
+    timeout-minutes: 25
+    env:
+      BUILD: ${{ needs.check.outputs.build }}
+    steps:
+      # The version to send: always a commit on a branch of this repository.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          path: app
+          persist-credentials: false
+      # This workflow's own version of the repository, for its scripts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: workflow
+          persist-credentials: false
+      - working-directory: app
+        run: ../workflow/.github/testflight.sh build
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          BUDDY_CLOUD_URL: ${{ secrets.BUDDY_CLOUD_URL }}
+          BUDDY_CLOUD_ANON_KEY: ${{ secrets.BUDDY_CLOUD_ANON_KEY }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app
+          path: ${{ runner.temp }}/app.tar
+          retention-days: 1
+
+  # A fresh machine with only this workflow's own scripts and the finished app.
+  sign:
+    needs: [check, build]
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      BUILD: ${{ needs.check.outputs.build }}
+    outputs:
+      version: ${{ steps.inspect.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app
+          path: ${{ runner.temp }}
+      # Once more, now where the branch's code can't have changed the answer.
+      - run: .github/testflight.sh inspect
+        id: inspect
+        env:
+          BUDDY_CLOUD_URL: ${{ secrets.BUDDY_CLOUD_URL }}
+          BUDDY_CLOUD_ANON_KEY: ${{ secrets.BUDDY_CLOUD_ANON_KEY }}
+      - run: .github/testflight.sh sign
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
+          IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
+          IOS_PROFILES: ${{ secrets.IOS_PROFILES }}
+          # Only cloud signing needs the key here.
+          APPLE_API_KEY: ${{ inputs.signing == 'cloud' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_ISSUER: ${{ inputs.signing == 'cloud' && secrets.APPLE_API_ISSUER || '' }}
+          APPLE_API_KEY_P8: ${{ inputs.signing == 'cloud' && secrets.APPLE_API_KEY_P8 || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: ${{ runner.temp }}/app.ipa
+          retention-days: 1
+
+  # Sending and waiting for Apple need no Mac.
+  send:
+    needs: [check, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: ${{ runner.temp }}
+      - run: node .github/app-store-connect.mjs send "$APP" "$VERSION" "$BUILD" "$RUNNER_TEMP/app.ipa"
+        env:
+          APP: ${{ needs.check.outputs.app }}
+          VERSION: ${{ needs.sign.outputs.version }}
+          BUILD: ${{ needs.check.outputs.build }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
