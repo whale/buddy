@@ -4,7 +4,7 @@ _Last updated: 2026-12-27 (time zone fix approved by Whale for the next Mac rele
 
 ## Next
 
-0. iPhone half of the time zone fix: owed. It goes to TestFlight from GitHub's Mac, when Whale asks for it ([docs/TESTFLIGHT.md](docs/TESTFLIGHT.md)); the first send from there is still to come. It reaches Whale's own testers, not friends: they stay on build 52 until Whale decides how they get versions. Never ask Whale to send it from a Mac. The Mac half (0.4.49) was tested in a browser and in iPhone unit tests, not in the installed Mac app. Don't ask Whale to test it; fix it if they report something.
+0. iPhone half of the time zone fix: owed. It goes to TestFlight from GitHub's Mac, when Whale asks for it ([docs/TESTFLIGHT.md](docs/TESTFLIGHT.md)); the first send from there is still to come. It doesn't reach the Friends group: they stay on build 52 until Whale decides how they get versions. Never ask Whale to send it from a Mac. The Mac half (0.4.49) was tested in a browser and in iPhone unit tests, not in the installed Mac app. Don't ask Whale to test it; fix it if they report something.
 1. The lost-typing fix (Mac 0.4.47) was never tested on real devices, nor was Japanese typing on the Mac. Don't ask Whale to test; if they report cut or split tasks, start here.
 2. Make the version bump also update `src-tauri/Cargo.lock`. Today the auto bump leaves main's lock one version behind, so every cargo build dirties the file.
 3. Fix iOS writing some deletion timestamps 1000x too large (milliseconds written into the seconds map). Harmless for now; needs an iOS build, so ship it with the next one.

@@ -175,8 +175,8 @@ marketing site (`buddy-site`, Vercel). They do NOT ship together automatically:
   Merging = shipped.
 - **iOS** is built, tested and sent to TestFlight on GitHub's Macs (Whale, 2026-12-27: Mac and iPhone
   work happens there, never on a Mac at home). When Whale asks for a version, a chat starts the
-  sending: [docs/TESTFLIGHT.md](docs/TESTFLIGHT.md). It goes to Whale's own testers only, never to
-  friends. Merging does **nothing** for iOS — the phone has nothing to update to. (The old way,
+  sending: [docs/TESTFLIGHT.md](docs/TESTFLIGHT.md). It never goes to the Friends
+  group. Merging does **nothing** for iOS — the phone has nothing to update to. (The old way,
   `pnpm ios:beta`, is the fallback and the only one that reaches friends. It needs a Mac with Xcode
   signed in; only if Whale asks for it.)
 
@@ -188,8 +188,8 @@ recreates the exact version-skew problem the change was meant to fix (this is ho
 Therefore:
 1. A shared-plumbing change is NOT done until BOTH the Mac release AND a new iOS
    TestFlight build are cut. Say "shipped to Mac; iOS still owed" —
-   never just "shipped". A build from GitHub reaches Whale only, so then it's "friends'
-   iPhones still owed", until one goes to the Friends group.
+   never just "shipped". A build from GitHub doesn't reach the Friends group, so then
+   it's "friends' iPhones still owed", until one goes there too.
 2. **Never tell the user to "update in TestFlight" without first confirming a newer
    build exists** (the last sentence of the TestFlight run on GitHub says so).
 3. Bump iOS `MARKETING_VERSION` (in `ios/project.yml`) to track the Mac version each

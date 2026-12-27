@@ -4,6 +4,8 @@
 //     prints Apple's number for the app
 //   node app-store-connect.mjs send <app> <version> <build number> <.ipa>
 //     sends the signed app, and waits until TestFlight has it
+//
+// Where there is a .github/testflight-setup.mjs, that uses ask() too.
 import { sign } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -116,9 +118,12 @@ async function confirm(appId, number) {
       finish(`${what} is not on TestFlight: Apple refused it. ${why}`, "error");
     }
     if (build !== "VALID") continue;
-    // This job hands it to nobody outside. Here is Apple's own word on that.
-    const outside = ["WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW", "IN_BETA_TESTING"].includes(beta?.externalBuildState);
-    if (beta?.internalBuildState === "IN_BETA_TESTING") finish(`${what} is on TestFlight, ready to install. Testers outside Whale's Apple team, like friends, ${outside ? "get it too, through a group in App Store Connect" : "don't get it"}.`, outside && "warning");
+    if (beta?.internalBuildState === "IN_BETA_TESTING") {
+      // This job gives it to no external group. Only this one state is Apple's word that none has it.
+      const outside = beta.externalBuildState;
+      if (outside === "READY_FOR_BETA_SUBMISSION") finish(`${what} is on TestFlight, ready to install. Friends in an external group don't get it.`);
+      finish(`${what} is on TestFlight, ready to install. Friends in an external group may get it too: Apple's state for them is ${outside ?? "missing"}, not READY_FOR_BETA_SUBMISSION. App Store Connect shows which groups have it.`, "warning");
+    }
     // Handing it to the testers can take a moment longer.
     if (beta?.internalBuildState === "READY_FOR_BETA_TESTING" && ++ready > 4) finish(`${what} is on TestFlight, but nobody can install it yet: no testing group has it. A chat on Whale's Mac runs the setup again (docs/TESTFLIGHT.md, Setup).`, "warning");
   }

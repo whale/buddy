@@ -1,5 +1,5 @@
 # Sends a version of Buddy for iPhone to TestFlight, from GitHub's Mac. Started by hand only: Actions >
-# TestFlight > Run workflow. Only Whale's own testers get it, never friends. More in docs/TESTFLIGHT.md.
+# TestFlight > Run workflow. It gives it to no external group (friends). More in docs/TESTFLIGHT.md.
 name: TestFlight
 run-name: "TestFlight: ${{ inputs.branch }}"
 
@@ -29,7 +29,9 @@ env:
 
 jobs:
   # On a small machine, so a missing secret, a wrong name or a missing app costs no Mac time.
+  # Started from another branch than main, nothing runs. That stops accidents, not someone who can push here.
   check:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
