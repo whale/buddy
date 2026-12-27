@@ -173,11 +173,12 @@ marketing site (`buddy-site`, Vercel). They do NOT ship together automatically:
 
 - **Mac** auto-releases on merge to `main` (GitHub Actions → signed DMG + updater).
   Merging = shipped.
-- **iOS** is built and tested on GitHub's Macs, and is to be sent to TestFlight from there too
-  (Whale, 2026-12-27: Mac and iPhone work happens on GitHub's Macs, never on a Mac at home). The
-  sending step isn't there yet. Until it is, say "iPhone still owed" and stop: never ask Whale to
-  send it. Merging does **nothing** for iOS — the phone has nothing to update to. (The old way,
-  `pnpm ios:beta`, needs a Mac with Xcode signed in; only if Whale asks for it.)
+- **iOS** is built, tested and sent to TestFlight on GitHub's Macs (Whale, 2026-12-27: Mac and iPhone
+  work happens there, never on a Mac at home). When Whale asks for a version, a chat starts the
+  sending: [docs/TESTFLIGHT.md](docs/TESTFLIGHT.md). It never goes to the Friends
+  group. Merging does **nothing** for iOS — the phone has nothing to update to. (The old way,
+  `pnpm ios:beta`, is the fallback and the only one that reaches friends. It needs a Mac with Xcode
+  signed in; only if Whale asks for it.)
 
 **Any change to SHARED plumbing — sync/wire/merge/crypto, escalation tokens, anything
 both apps consume — is only HALF shipped when the Mac releases.** Leaving iOS behind
@@ -186,10 +187,11 @@ recreates the exact version-skew problem the change was meant to fix (this is ho
 
 Therefore:
 1. A shared-plumbing change is NOT done until BOTH the Mac release AND a new iOS
-   TestFlight build (`fastlane beta`) are cut. Say "shipped to Mac; iOS still owed" —
-   never just "shipped".
+   TestFlight build are cut. Say "shipped to Mac; iOS still owed" —
+   never just "shipped". A build from GitHub doesn't reach the Friends group, so then
+   it's "friends' iPhones still owed", until one goes there too.
 2. **Never tell the user to "update in TestFlight" without first confirming a newer
-   build exists** (the `beta` lane's `latest_testflight_build_number`, or ask).
+   build exists** (the last sentence of the TestFlight run on GitHub says so).
 3. Bump iOS `MARKETING_VERSION` (in `ios/project.yml`) to track the Mac version each
    release — it silently sat at `0.1.0` for months. Build number auto-increments.
 4. Cross-repo coordination (which repo releases how) lives in `ECOSYSTEM.md` — keep it
@@ -230,9 +232,9 @@ proxy instead of the real thing. Two traps, both banned:
    only fail in Release. Verify in the config that ships.
 
 Before telling the user something SHIPPED or WORKS, confirm it at the source:
-- **iOS TestFlight:** `pnpm ios:beta` (wraps fastlane + polls App Store Connect until a
-  NEW build is VALID) — or `node scripts/buddy-asc-builds.mjs`. "fastlane uploaded" ≠
-  "live on TestFlight" (Apple processes for minutes).
+- **iOS TestFlight:** the last sentence of the TestFlight run on GitHub. It asks App Store Connect
+  until the new build is ready to install. "Uploaded" ≠ "live on TestFlight" (Apple processes for
+  minutes).
 - **Mac release:** `gh release view` shows the tag/asset.
 - **Sync / behaviour:** the running app or Apple/GitHub confirming — not a green log line.
 

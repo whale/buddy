@@ -1,6 +1,6 @@
 # Builds Buddy for iPhone on GitHub's Mac and runs its unit tests, so nobody's own Mac is needed
 # to check a change, and puts pictures of the app on the pull request (.github/screenshots.sh).
-# Nothing is signed and nothing ships: TestFlight is still `pnpm ios:beta`.
+# Nothing is signed and nothing ships: that is testflight.yml, started by hand.
 # The Mac app has its own workflow (release-mac.yml).
 name: iPhone build
 
