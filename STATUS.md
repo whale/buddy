@@ -1,10 +1,10 @@
 # Status — Buddy
 
-_Last updated: 2026-12-27 (time zone fix on branch `claude/relaxed-heisenberg-miz968`, not merged; live: Mac 0.4.48, iPhone build 52)_
+_Last updated: 2026-12-27 (time zone fix approved by Whale for the next Mac release after 0.4.48; iPhone build still owed, live there: build 52)_
 
 ## Next
 
-0. Whale decides on the time zone fix (branch above): merging it releases the next Mac version. Then the iPhone needs a TestFlight build (`pnpm ios:beta`, only from a Mac with Xcode signed in; GitHub's Mac builds and tests the iPhone app but can't ship it).
+0. iPhone half of the time zone fix: send a TestFlight build (`pnpm ios:beta`, only from a Mac with Xcode signed in; GitHub's Mac builds and tests the iPhone app but can't ship it). On the updated Mac, Whale checks that Buddy! closes the planner, that it stays closed, and that the tasks are all there (tested in a browser and in iPhone unit tests, not in the installed Mac app).
 1. Whale's real-device typing test: type a full sentence as a new task on the Mac (0.4.47) and the iPhone, check nothing is cut or split, then try Japanese typing on the Mac. Tell Claude the result. This is the only check of the lost-typing fix on real hardware.
 2. Make the version bump also update `src-tauri/Cargo.lock`. Today the auto bump leaves main's lock one version behind, so every cargo build dirties the file.
 3. Fix iOS writing some deletion timestamps 1000x too large (milliseconds written into the seconds map). Harmless for now; needs an iOS build, so ship it with the next one.
