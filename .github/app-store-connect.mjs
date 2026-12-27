@@ -109,9 +109,9 @@ async function confirm(appId, number) {
       finish(`${what} is not on TestFlight: Apple refused it. ${why}`, "error");
     }
     if (build !== "VALID") continue;
-    // Nothing here hands it to friends. This is Apple's own word on that.
-    const friends = ["WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW", "IN_BETA_TESTING"].includes(beta?.externalBuildState);
-    if (beta?.internalBuildState === "IN_BETA_TESTING") finish(`${what} is on TestFlight, ready to install. ${friends ? "Friends get it too, through a group in App Store Connect." : "Friends don't get it."}`, friends && "warning");
+    // This job hands it to nobody outside. Here is Apple's own word on that.
+    const outside = ["WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW", "IN_BETA_TESTING"].includes(beta?.externalBuildState);
+    if (beta?.internalBuildState === "IN_BETA_TESTING") finish(`${what} is on TestFlight, ready to install. Testers outside Whale's Apple team, like friends, ${outside ? "get it too, through a group in App Store Connect" : "don't get it"}.`, outside && "warning");
     // Handing it to the testers can take a moment longer.
     if (beta?.internalBuildState === "READY_FOR_BETA_TESTING" && ++ready > 4) finish(`${what} is on TestFlight, but nobody can install it yet: no testing group has it. A chat on Whale's Mac runs the setup again (docs/TESTFLIGHT.md, Setup).`, "warning");
   }

@@ -122,11 +122,12 @@ version skew is permanent, so a wire change is never "atomic across platforms."
 ## 6 · Ship + announce (memory: feedback-ship-announcements)
 
 - [ ] Versions bumped in lockstep where relevant (`package.json`,
-      `src-tauri/Cargo.toml`, `tauri.conf.json`); iOS build number = fastlane's.
-- [ ] Mac release run green AND `gh release view` shows the tag; TestFlight
-      lane exits green only after processing (it waits — trust green).
+      `src-tauri/Cargo.toml`, `tauri.conf.json`); the iOS build number is
+      made by the TestFlight workflow.
+- [ ] Mac release run green AND `gh release view` shows the tag; the
+      TestFlight run on GitHub ends with "is on TestFlight, ready to install".
 - [ ] Tell the user, unprompted: Mac version + how it arrives (update banner),
-      TestFlight "0.1.0 (NN)", Dev vs real Buddy, and the exact things to check.
+      TestFlight version and build number, Dev vs real Buddy, and the exact things to check.
 
 ## When something slips through anyway
 

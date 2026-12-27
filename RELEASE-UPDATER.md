@@ -14,7 +14,7 @@ installs, and relaunches.
 - **Rust**: `check_for_update` / `install_update` commands in `src-tauri/src/lib.rs`,
   plugin registered in `run()`.
 - **UI/JS**: the `#updateBanner` in `dist/index.html` — checks 2.5 s after launch, every 20 min by the wall clock, on wake/unlock and on every panel reveal (60 s throttle). Failures land in the diag log (`pnpm diag errors`, `update-check-failed`).
-- **iOS**: can't self-update. `pnpm ios:beta` publishes `ios-latest.json` (`{"build","version"}`) to the `ios-build` **pre-release** (never "Latest", so this endpoint is untouched); the app shows the same banner and opens TestFlight when that build is newer than its own.
+- **iOS**: can't self-update. `pnpm ios:beta`, the way that reaches friends, publishes `ios-latest.json` (`{"build","version"}`) to the `ios-build` **pre-release** (never "Latest", so this endpoint is untouched); the app shows the same banner and opens TestFlight when that build is newer than its own. The TestFlight workflow on GitHub sends to Whale's own testers only, so it leaves that file alone ([docs/TESTFLIGHT.md](docs/TESTFLIGHT.md)).
 
 
 ## Automatic releases from `main`

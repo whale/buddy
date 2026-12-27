@@ -80,7 +80,7 @@ The hosted parts live *in this repo*, dormant — they activate only when a giti
 |------|-----------|
 | `dist/index.html` | The entire Mac web app — vanilla JS + locally-bundled Tailwind & Geist. No build step. |
 | `src-tauri/` | The **Tauri v2** (Rust) macOS shell — tray, windows, durable-state commands. |
-| `ios/` | The **iOS companion** (SwiftUI, generated with XcodeGen, shipped with fastlane via TestFlight). Live-syncs with the Mac. |
+| `ios/` | The **iOS companion** (SwiftUI, generated with XcodeGen, sent to TestFlight from GitHub's Macs). Live-syncs with the Mac. |
 | `api/` | A serverless function for bug-report intake (see [Bug reports](#bug-reports)). |
 | `design/` | `escalation-tokens.json` — the cross-platform color contract (pinned by tests on both platforms). |
 | Runbooks | `RELEASE-UPDATER.md` (sign/notarize/publish), `RELEASE-CHECKLIST.md` (pre-ship regression pass), `BUG-REPORTS.md`, `CLAUDE.md`. |
@@ -106,11 +106,7 @@ open Buddy.xcodeproj    # then ⌘R to run in the Simulator
 xcodebuild -scheme Buddy -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 
-To run it on **your own iPhone**, open the project in Xcode and set the signing team to your own Apple ID (a free account works for 7-day local builds). Maintainer TestFlight builds go through fastlane:
-
-```bash
-cd ios && fastlane beta    # needs ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_PATH set
-```
+To run it on **your own iPhone**, open the project in Xcode and set the signing team to your own Apple ID (a free account works for 7-day local builds). Maintainer TestFlight builds are made and sent on GitHub's Macs: [docs/TESTFLIGHT.md](docs/TESTFLIGHT.md).
 
 ### Sync (live — opt-in, local-first, end-to-end encrypted)
 
