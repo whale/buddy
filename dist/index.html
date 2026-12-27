@@ -4897,13 +4897,19 @@ document.addEventListener('keydown', e=>{
    Boot won't fire at midnight (pinned, always-open drawer), so re-check
    on focus, on tab-visible, and every 60s. Never while editing.
    ==================================================================== */
+let heldAhead=false;   // last check saw the list dated ahead of the calendar (listIsAhead)
 function liveRolloverCheck(){
   T('liveRollover');
   // editingActive() rather than `editingId!==null`: it HEALS a guard left dangling by a render
   // that tore the field out. Testing the raw global meant an UNPAIRED Mac (no sync pass to heal
   // it) stayed wedged forever — no rollover, and the key layer inert (skeptic 2026-08-11).
   if(editingActive() || futureEditLive()) return;   // defer until the edit commits
+  const ahead=listIsAhead(), caughtUp=heldAhead && !ahead;
+  if(ahead!==heldAhead) setDate();
+  heldAhead=ahead;
   const rolled=rolloverAndCarry();           // SAME path as boot — carries unfinished forward + wakes deferred
+  // The held day has now started here. Nothing rolls (the dates match), so ask for the plan once.
+  if(!rolled && caughtUp && needsMorning() && !morningUp()) maybeShowMorning('caught-up');
   if(rolled){
     setDate();
     writeNow();                              // persist the rollover + carry-over immediately
@@ -4925,8 +4931,10 @@ async function resumeMorningCheckInner(){
   T('resumeMorningCheck');
   await refreshFromDurableState('system-resume');
   if(editingId!==null || futureEditLive()) return;   // don't steal/roll while a field is active
+  heldAhead=listIsAhead();
   const rolled=rolloverAndCarry();
-  if(rolled){ setDate(); writeNow(); render(); }
+  setDate();                                         // the zone may have changed without a rollover
+  if(rolled){ writeNow(); render(); }
   // Wake is the moment Buddy must be first. If today is still unplanned — either
   // because rollover just happened, or because an earlier wake/focus event missed
   // its chance — bring Morning forward now.
@@ -6455,8 +6463,9 @@ function bootFinish(recovered, afterMorning){
     return;
   }
   // (afterMorning: the planner was just closed — with the red button the day stays unplanned, and
-  // it comes back on the next wake or launch, not under the cursor that closed it.)
-  if(needsMorning() && localPreferences.autoMorning && !afterMorning) maybeShowMorning('boot'); else settleNative();
+  // it comes back on the next wake or launch, not under the cursor that closed it. Unless closing
+  // it is what rolled into a new day: that day hasn't been offered yet.)
+  if(needsMorning() && localPreferences.autoMorning && (rolled || !afterMorning)) maybeShowMorning('boot'); else settleNative();
   writeNow();                                // converge localStorage + file mirror to the chosen state
 }
 function boot(){

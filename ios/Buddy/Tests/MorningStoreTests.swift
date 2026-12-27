@@ -58,11 +58,17 @@ final class MorningStoreTests: XCTestCase {
         XCTAssertEqual(HistoryModel.donePage(todayDone: [], history: [day], shown: 30, day: s.buddyDay).groups.count, 1)
     }
 
-    func testMalformedDateStillRolls() {
-        let s = defaultStore()
-        s.today = TodayState(date: "someday", items: [task("a", "x")], morningDone: true)
-        XCTAssertTrue(s.performRolloverIfNeeded())
-        XCTAssertEqual(s.today.date, BuddyStore.localDate())
+    /// Dates an older build wrote in the phone's own calendar or digits sort later than today's
+    /// Gregorian date. They must roll once, never be held.
+    func testForeignCalendarAndMalformedDatesStillRoll() {
+        for odd in ["2569-12-27", "٢٠٢٦-١٢-٢٧", "0008-12-27", "someday"] {
+            let s = defaultStore()
+            s.history = []
+            s.today = TodayState(date: odd, items: [task("a", "x")], morningDone: true)
+            XCTAssertTrue(s.performRolloverIfNeeded(), odd)
+            XCTAssertEqual(s.today.date, BuddyStore.localDate(), odd)
+            XCTAssertEqual(s.today.items.map { $0.id }, ["a"], odd)
+        }
     }
 
     // MARK: rollover carry-over (the behavior the user explicitly wants)

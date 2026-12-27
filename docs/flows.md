@@ -37,6 +37,8 @@ pnpm sync:live         # two devices on the real backend (needs network)
 | F21 | A new release while Buddy runs (bug 2026-12-19, "I shouldn't have to quit Buddy") | the update banner appears within 20 min, right after a wake, and when the panel is revealed, with no reload; Install hands over to the updater |
 | F22 | Fly west: Japan → US time zone (bug 2026-12-27, "it just kept coming back") | the planner stays closed on wake, focus and close; same day, same tasks (Chromium only) |
 | F23 | Close the planner with the red button (bug 2026-12-27) | it stays closed, and asks again on the next wake |
+| F24 | The iPhone in Japan starts a day before the Mac in the US does | the Mac's planner waits for its own midnight, then opens once, no sleep needed |
+| F25 | Planner left open across midnight, then closed | the new day's planner opens once |
 
 ## Native checks (by hand on the installed Mac app, before a release)
 

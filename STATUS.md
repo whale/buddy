@@ -1,9 +1,10 @@
 # Status — Buddy
 
-_Last updated: 2026-12-19 (wrap: PRs #182 and #183 merged, Mac 0.4.47)_
+_Last updated: 2026-12-27 (time zone fix on branch `claude/relaxed-heisenberg-miz968`, not merged; live: Mac 0.4.48, iPhone build 52)_
 
 ## Next
 
+0. Whale decides on the time zone fix (branch above): merging it releases the next Mac version. Then the iPhone needs a TestFlight build (`pnpm ios:beta`, only from a Mac with Xcode signed in; GitHub's Mac builds and tests the iPhone app but can't ship it).
 1. Whale's real-device typing test: type a full sentence as a new task on the Mac (0.4.47) and the iPhone, check nothing is cut or split, then try Japanese typing on the Mac. Tell Claude the result. This is the only check of the lost-typing fix on real hardware.
 2. Make the version bump also update `src-tauri/Cargo.lock`. Today the auto bump leaves main's lock one version behind, so every cargo build dirties the file.
 3. Fix iOS writing some deletion timestamps 1000x too large (milliseconds written into the seconds map). Harmless for now; needs an iOS build, so ship it with the next one.
@@ -46,6 +47,10 @@ _Last updated: 2026-12-19 (wrap: PRs #182 and #183 merged, Mac 0.4.47)_
 ## Log
 
 Newest first. Carried over from the old STATUS.md (original kept in [docs/history/STATUS.md](docs/history/STATUS.md)). The "Useful commands" block moved to AGENTS.md.
+
+### Fix — 2026-12-27 — "I kept pressing Buddy on the full-screen window and it just kept coming back"
+
+Not a bad build: the time zone. After Japan → US the list is dated a day ahead of the Mac. `maybeRollover()` took any date difference as a new day and rolled BACK to the earlier one (unplanned → planner opens), while `merge()` always keeps the later day, so closing the planner brought the later day back and it opened again. Reproduced with two real Buddy pages (drawer + Morning) on a fake native layer, switching Tokyo → New York live: every press of Buddy! re-opened it. In the code since the first commit. Fix (Mac + iPhone): a list dated ahead is kept until the calendar catches up; the Done tab uses the list's day meanwhile; iPhone day strings are always Gregorian. Second bug found on the way: closing the planner with the red button re-opened it at once; now it stays closed until the next wake. A held day that starts while the Mac is awake opens the planner once. New flows F22 to F25, two iPhone unit tests. An independent review tried to break it; its findings are fixed. Until the phone has the new build, a phone that is west of the list's day still rolls it back on opening: finished tasks leave Today early and show in Done a day later. Not checked: the diag log of the Mac it happened on (`pnpm diag`: look for repeating `rollover` + `morning-auto` lines), and the installed Mac app. Known limit: a Mac whose clock was once set far ahead keeps that date until the calendar reaches it. `test:settings` "dismissing a modal cannot leave a delayed full-width native window" fails on main too (its fake window has no addEventListener). Nothing for Buddy runs on the mini: releases build on GitHub's Macs, the site is on Vercel, Cloudflare only does DNS.
 
 ### Wrap — 2026-12-19 — PRs #182 and #183 merged (Mac 0.4.46 and 0.4.47), iOS build 52 on TestFlight
 

@@ -432,6 +432,11 @@ test('F22 planner stays closed after the Mac moves to an earlier time zone (bug 
   const after = await listDay(app);
   expect(after.local < before.local, 'the clock really went back a day').toBe(true);
   expect(after).toEqual({ ...before, local: after.local });          // same day, still planned, same tasks
+  // What you finished "yesterday" in Japan carries this local date: Done must still show it.
+  expect(await app.wins.main.evaluate(() => {
+    window.__buddy.state.history = [{ date: window.__buddy.localDate(), weekday: 'x', items: [{ id: 'h', text: 'Finished in Japan', done: true }] }];
+    const n = [window.histTabCount('past'), window.doneDays().length]; window.__buddy.state.history = []; return n;
+  })).toEqual([1, 1]);
   await app.wins.main.evaluate(() => window.__buddy.openDrawer()); await app.wins.main.waitForTimeout(500);
   await shot(app.wins.main, 'F22-time-zone');
 });
@@ -444,6 +449,36 @@ test('F23 closing the planner without pressing Buddy! leaves it closed until the
   await app.wins.main.waitForTimeout(4300);                          // past the 5 s wake throttle
   await app.fire(null, 'buddy://system-resumed');
   await expect.poll(() => app.opens).toBe(2);                        // the day is still unplanned → it asks again
+});
+
+// Found by the 2026-12-27 review: a day another device started first (iPhone still in Japan) waits
+// until it starts here, then asks to be planned once, even if the Mac never slept.
+test('F24 an unplanned day from an eastern time zone opens the planner when it starts here', async ({ context, browserName }) => {
+  test.skip(browserName && browserName !== 'chromium', 'shares the F22 harness');
+  const app = await bootTwoWindows(context, 'Pacific/Kiritimati');
+  const focus = async () => { await app.wins.main.evaluate(() => window.dispatchEvent(new Event('focus'))); await app.wins.main.waitForTimeout(700); };
+  await app.setZone('Pacific/Pago_Pago');                            // the list is now a day ahead, and unplanned
+  await app.close(); await app.wins.main.waitForTimeout(500);
+  await app.fire(null, 'buddy://system-resumed'); await app.wins.main.waitForTimeout(700);
+  await focus();
+  expect(app.opens, 'asked to plan a day that has not started here').toBe(1);
+  await app.setZone('Pacific/Kiritimati');                           // the calendar catches up; no wake
+  await focus();
+  expect(app.opens, 'the day started and the planner never came').toBe(2);
+  await app.close(); await focus(); await focus();
+  expect(app.opens, 'asked more than once').toBe(2);
+});
+
+// Same review: the planner left open across midnight. Closing it rolls into a day that has not
+// been offered yet, so that one opens (once).
+test('F25 closing the planner after midnight still offers the new day', async ({ context, browserName }) => {
+  test.skip(browserName && browserName !== 'chromium', 'shares the F22 harness');
+  const app = await bootTwoWindows(context, 'Pacific/Pago_Pago');
+  await app.setZone('Pacific/Kiritimati');                           // the date moves on while it is open
+  await app.close(); await app.wins.main.waitForTimeout(900);
+  expect(app.opens).toBe(2);
+  await app.close(); await app.wins.main.waitForTimeout(900);
+  expect(app.opens, 'came back twice').toBe(2);
 });
 
 // Two-device sync is `pnpm sync:live` (real backend, throwaway key) — see docs/flows.md.

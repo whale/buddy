@@ -764,10 +764,12 @@ final class BuddyStore {
     }
 
     /// The list is dated AHEAD of this phone's calendar (planned in Tokyo, now in New York).
-    /// Mirrors the Mac's listIsAhead(); the shape check keeps a malformed date from sticking.
+    /// Mirrors the Mac's listIsAhead(), but only within the two days time zones can explain:
+    /// older builds wrote dates in the phone's own calendar and digits (Thai: 2569), which also
+    /// sort later. Those must roll once onto today's Gregorian date, not stick forever.
     var listIsAhead: Bool {
-        today.date.range(of: #"^\d{4}-\d\d-\d\d$"#, options: .regularExpression) != nil
-            && today.date > Self.localDate()
+        let limit = Self.localDate(Date().addingTimeInterval(2 * 86400))
+        return today.date > Self.localDate() && today.date <= limit
     }
 
     /// The day Buddy is on: the list's own date while it is ahead, else the local date (Mac buddyDay()).
