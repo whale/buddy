@@ -153,7 +153,7 @@ Nothing forces In-App Purchase if the iOS app sells nothing in-app. Guideline 3.
 
 ## 6. Work plan
 
-**Phase 0 — this week, zero code.** 30 minutes in the Supabase dashboard (§3.1 lockdown) + apply the size cap; then send the tester the URL + anon key to paste into Mac Settings. The wall he hit was missing credentials, not missing code. His data is plaintext for ~2 weeks — one consenting tester, fixable precisely because n=2.
+**Phase 0 — this week, zero code.** 30 minutes on Supabase, done by the chat with its command line (§3.1 lockdown) + apply the size cap; then send the tester the URL + anon key to paste into Mac Settings. The wall he hit was missing credentials, not missing code. His data is plaintext for ~2 weeks — one consenting tester, fixable precisely because n=2.
 
 **Phase 1 — the real MVP (~a week).**
 1. Client-side encryption (envelope + upgrade-on-push), Mac + iOS, shared test vectors.
