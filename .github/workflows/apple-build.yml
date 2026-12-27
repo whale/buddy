@@ -38,9 +38,15 @@ jobs:
       - name: Build and unit tests
         run: |
           set -o pipefail
-          xcodebuild test -project Buddy.xcodeproj -scheme Buddy -only-testing:BuddyTests \
-            -destination "id=$SIMULATOR" -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
+          iphone() {
+            xcodebuild "$1" -project Buddy.xcodeproj -scheme Buddy -only-testing:BuddyTests \
+              -destination "id=$SIMULATOR" -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
+          }
+          iphone build-for-testing
+          # Started here, it stays on for the pictures. Left to the tests, it would have to start twice.
+          xcrun simctl bootstatus "$SIMULATOR" -b
+          iphone test-without-building
       # Sample tasks from ScreenshotHarness.swift, never real ones: this repo is public.
       - name: Pictures of the app
         if: github.event.pull_request.head.repo.full_name == github.repository

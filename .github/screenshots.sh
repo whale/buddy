@@ -4,6 +4,7 @@
 #   screenshots.sh take <build folder> ["name -launch argument SETTING=value" ...]
 #     On the Mac, after the simulator build. Opens the app on each screen, in light and dark, and
 #     saves pictures/. With no screens named it takes the first one. Use made-up content only.
+#     Uses the simulator in $SIMULATOR, or picks an iPhone.
 #
 #   screenshots.sh show
 #     On a separate small machine that never runs the app. Saves pictures/ on the `screenshots`
@@ -20,8 +21,10 @@ take() {
   if [ -z "$SIMULATOR" ]; then
     SIMULATOR=$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
   fi
-  xcrun simctl bootstatus "$SIMULATOR" -b >/dev/null
+  xcrun simctl bootstatus "$SIMULATOR" -b
   xcrun simctl status_bar "$SIMULATOR" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+  # No "Speed up your typing" lesson over the keyboard.
+  xcrun simctl spawn "$SIMULATOR" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -int 1
   # A fresh copy, so nothing the tests left behind ends up in a picture.
   xcrun simctl uninstall "$SIMULATOR" "$bundle" || true
   xcrun simctl install "$SIMULATOR" "$app"
@@ -29,6 +32,7 @@ take() {
   mkdir -p pictures
   for look in light dark; do
     xcrun simctl ui "$SIMULATOR" appearance "$look"
+    echo "The simulator is now $(xcrun simctl ui "$SIMULATOR" appearance)."
     n=0
     for screen; do
       n=$((n + 1))
@@ -101,14 +105,17 @@ show() {
     echo "$mark"
     echo "### How the app looks with this change"
     echo
-    echo "Light on the left, dark on the right. Tap a picture to see it bigger."
+    echo "Light on the left, dark on the right. A single picture means it looks the same in both. Tap one to see it bigger."
     for file in "$branch/$folder"/*-light.png; do
       name=$(basename "$file" -light.png)
       label=$(sed 's/^[0-9]*-//; s/-/ /g' <<< "$name")
       echo
       echo "**$label**"
       echo
-      echo "<img alt=\"$label, light\" width=\"48%\" src=\"$url/$name-light.png?raw=true\"> <img alt=\"$label, dark\" width=\"48%\" src=\"$url/$name-dark.png?raw=true\">"
+      echo -n "<img alt=\"$label\" width=\"48%\" src=\"$url/$name-light.png?raw=true\">"
+      cmp -s "$file" "${file%-light.png}-dark.png" ||
+        echo -n " <img alt=\"$label, dark\" width=\"48%\" src=\"$url/$name-dark.png?raw=true\">"
+      echo
     done
     echo
     echo "From version ${sha:0:7}."
