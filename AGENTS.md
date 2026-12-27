@@ -23,7 +23,7 @@ pnpm ui:smoke
 pnpm test:flows   # Whale's real flows (docs/flows.md) — run before every PR, look at every shot in .screenshots/flows/
 ```
 
-Releases: `RELEASE-UPDATER.md`, `RELEASE-CHECKLIST.md`. iOS ships with `~/.claude/scripts/with-keys pnpm ios:beta` (needs `ASC_*` + `BUDDY_CLOUD_*`).
+Releases: `RELEASE-UPDATER.md`, `RELEASE-CHECKLIST.md`. iPhone versions: RULE 5. **Never give Whale a command to run** or a step on a Mac, whatever a note here says (Whale, 2026-12-27).
 
 ## Other docs
 
@@ -132,8 +132,9 @@ banner. Repo is public (MIT).
 Buddy has a **privacy-safe diagnostics log** and a **two-device live sync harness** so
 field reports can be traced and reproduced WITHOUT the user babysitting.
 
-1. **At every session start** (and whenever the user reports weirdness), read the
-   event log first: `pnpm diag errors` (or `pnpm diag 60`). It's structured JSONL at
+1. **At every session start on Whale's Mac** (and whenever the user reports weirdness), read the
+   event log first: `pnpm diag errors` (or `pnpm diag 60`). A cloud chat can't read it: say so in one
+   line, work from the code, and never ask Whale to run it. It's structured JSONL at
    `~/Library/Application Support/fyi.whale.buddy/buddy-events.jsonl` — sync passes,
    conflicts, watchdog resets, healed edit-guards, rollover branches, banner shows.
    **It never contains task text** (event names / counts / versions / timings only —
@@ -156,7 +157,8 @@ about it is not verification (that's how "Future scrolls now" shipped broken).
 - **Mac web:** serve `dist/` + Playwright — screenshots per state, computed-style
   reads, and transition sampling (poll `getComputedStyle().transform` mid-flight).
 - **Mac native:** `pnpm tauri dev` + `screencapture` / screen recording.
-- **iOS:** a BOOTED simulator, always: build, install, launch (`xcrun simctl`),
+- **iOS, from a cloud chat:** the pictures GitHub's Mac puts on the pull request.
+- **iOS, on a Mac:** a BOOTED simulator, always: build, install, launch (`xcrun simctl`),
   seed deterministic state with the DEBUG `-uiFixture` harness, drive real
   gestures (XCUITest), and capture evidence —
   `xcrun simctl io booted screenshot` / `recordVideo`.
@@ -171,9 +173,11 @@ marketing site (`buddy-site`, Vercel). They do NOT ship together automatically:
 
 - **Mac** auto-releases on merge to `main` (GitHub Actions → signed DMG + updater).
   Merging = shipped.
-- **iOS** has **NO CI release**. It ships ONLY when someone runs `fastlane beta` from
-  `ios/` locally (needs `ASC_*` + `BUDDY_CLOUD_*` in the shell env). Merging does
-  **nothing** for iOS — the phone has nothing to update to.
+- **iOS** is built and tested on GitHub's Macs, and is to be sent to TestFlight from there too
+  (Whale, 2026-12-27: Mac and iPhone work happens on GitHub's Macs, never on a Mac at home). The
+  sending step isn't there yet. Until it is, say "iPhone still owed" and stop: never ask Whale to
+  send it. Merging does **nothing** for iOS — the phone has nothing to update to. (The old way,
+  `pnpm ios:beta`, needs a Mac with Xcode signed in; only if Whale asks for it.)
 
 **Any change to SHARED plumbing — sync/wire/merge/crypto, escalation tokens, anything
 both apps consume — is only HALF shipped when the Mac releases.** Leaving iOS behind
