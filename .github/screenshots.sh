@@ -8,11 +8,12 @@
 #
 #   screenshots.sh show
 #     On a separate small machine that never runs the app. Saves pictures/ on the `screenshots`
-#     branch and keeps one comment on the pull request up to date with them.
+#     branch and keeps one comment on the pull request up to date with them. When the newest
+#     version has no pictures, the comment says that the ones it shows are older.
 set -eo pipefail
 
 take() {
-  local app bundle look screen word words name vars args pid file n wait=10
+  local app bundle look screen word words name vars args pid file n wait=25
   app=$(find "$1/Build/Products" -maxdepth 2 -path '*-iphonesimulator/*.app' ! -name '*-Runner.app' | head -n 1)
   bundle=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
   shift
@@ -45,9 +46,9 @@ take() {
         esac
       done
       pid=$(env "${vars[@]}" xcrun simctl launch --terminate-running-process "$SIMULATOR" "$bundle" "${args[@]}" | awk '{print $NF}')
-      # The first start on a fresh simulator is slow.
+      # The first start on a fresh simulator is slow, and iOS shows its own tips then.
       sleep "$wait"; wait=3
-      file=pictures/$n-$name-$look.png
+      file=pictures/$(printf %02d "$n")-$name-$look.png
       snap "$file"
       kill -0 "$pid" 2>/dev/null || { echo "::error::The app closed by itself on \"$name\"."; exit 1; }
       echo "$file"
@@ -59,7 +60,7 @@ take() {
 snap() {
   local last='' now
   for _ in 1 2 3 4; do
-    xcrun simctl io "$SIMULATOR" screenshot "$1" >/dev/null 2>&1
+    xcrun simctl io "$SIMULATOR" screenshot "$1" >/dev/null
     now=$(cksum < "$1")
     [ "$now" != "$last" ] || break
     last=$now
@@ -69,9 +70,23 @@ snap() {
 }
 
 show() {
-  local pr sha folder branch remote file name label url mark id saved=''
+  local pr sha folder branch remote file name label url mark id saved='' note
   pr=$(jq -er .pull_request.number "$GITHUB_EVENT_PATH")
   sha=$(jq -er .pull_request.head.sha "$GITHUB_EVENT_PATH")
+  mark='<!-- app pictures -->' note='<!-- older -->'
+  id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$pr/comments" \
+    --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$mark\"))) | .id" | sed -n 1p)
+
+  if ! compgen -G 'pictures/*.png' >/dev/null; then
+    [ -n "$id" ] || return 0
+    gh api "repos/$GITHUB_REPOSITORY/issues/comments/$id" --jq .body | awk -v note="$note" -v sha="${sha:0:7}" '
+      index($0, note) == 1 { next }
+      { print }
+      /^### / && !done { done = 1; print ""; print note "<b>These are from an older version.</b> The newest one (" sha ") has no pictures, because its build or the app stopped early." }' > comment.md
+    gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md --silent
+    return 0
+  fi
+
   folder=pr-$pr
   branch=$(mktemp -d)
   remote=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git
@@ -100,7 +115,6 @@ show() {
 
   # Linked by commit, so the comment never shows an older copy from a cache.
   url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$(git -C "$branch" rev-parse HEAD)/$folder
-  mark='<!-- app pictures -->'
   {
     echo "$mark"
     echo "### How the app looks with this change"
@@ -122,8 +136,6 @@ show() {
     echo
     echo "_Pictures from this pull request's own build._"
   } > comment.md
-  id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$pr/comments" \
-    --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$mark\"))) | .id" | sed -n 1p)
   if [ -n "$id" ]; then
     gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md --silent
   else

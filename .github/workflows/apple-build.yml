@@ -67,7 +67,7 @@ jobs:
   # app ever holds a key that can write.
   show:
     needs: build
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: ${{ !cancelled() && needs.build.result != 'skipped' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -78,7 +78,9 @@ jobs:
         with:
           sparse-checkout: .github
           persist-credentials: false
+      # No pictures when the build failed: then the comment says that it shows older ones.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
         with:
           name: pictures
           path: pictures
