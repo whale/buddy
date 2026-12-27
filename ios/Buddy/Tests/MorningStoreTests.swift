@@ -37,6 +37,34 @@ final class MorningStoreTests: XCTestCase {
         XCTAssertFalse(s.needsMorning)
     }
 
+    // MARK: time zones (field report 2026-12-27: Japan → US re-opened the planner forever)
+
+    func testListAheadOfTheCalendarIsNotRolledBack() {
+        let s = defaultStore()
+        let tomorrow = BuddyStore.localDate(Calendar.current.date(byAdding: .day, value: 1, to: Date())!)
+        s.history = []
+        s.today = TodayState(date: tomorrow, items: [task("a", "done one", .done), task("b", "undone one")], morningDone: true)
+
+        XCTAssertFalse(s.performRolloverIfNeeded())
+        XCTAssertEqual(s.today.date, tomorrow)                  // the later day stays live
+        XCTAssertTrue(s.today.morningDone)                      // still planned
+        XCTAssertEqual(s.today.items.map { $0.id }, ["a", "b"]) // the done row stays in Today
+        XCTAssertTrue(s.history.isEmpty)                        // nothing archived early
+        XCTAssertEqual(s.buddyDay, tomorrow)
+
+        // Yesterday's completions must stay visible in Done while the list is ahead.
+        let day = Day(date: BuddyStore.localDate(), weekday: "", items: [DayItem(id: "h", text: "earlier", done: true)])
+        XCTAssertEqual(HistoryModel.doneCount(todayDone: [], history: [day], day: s.buddyDay), 1)
+        XCTAssertEqual(HistoryModel.donePage(todayDone: [], history: [day], shown: 30, day: s.buddyDay).groups.count, 1)
+    }
+
+    func testMalformedDateStillRolls() {
+        let s = defaultStore()
+        s.today = TodayState(date: "someday", items: [task("a", "x")], morningDone: true)
+        XCTAssertTrue(s.performRolloverIfNeeded())
+        XCTAssertEqual(s.today.date, BuddyStore.localDate())
+    }
+
     // MARK: rollover carry-over (the behavior the user explicitly wants)
 
     func testRolloverCarriesUnfinishedAndShowsMorning() {

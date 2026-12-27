@@ -577,6 +577,9 @@ final class BuddyStore {
         let stored = today.date
         guard stored != cur else { return false }          // same day → restore verbatim
         guard !stored.isEmpty else { today.date = cur; return false }
+        // The clock went BACK (flew west, or the Mac is further east) → keep the later day.
+        // Rolling back fights merge(), which always keeps the calendar-later day (2026-12-27).
+        guard !listIsAhead else { return false }
 
         // Capture the live list BEFORE it is cleared. Carry-forward used to read the freshly
         // archived HISTORY record instead — which throws identity away (history rows keep only
@@ -750,12 +753,25 @@ final class BuddyStore {
     private func newId() -> String { UUID().uuidString }
 
     // MARK: - Date helpers (mirrors Mac's localDate())
+    // Pinned to the Gregorian calendar: these strings are COMPARED (here, in merge() and with the
+    // Mac's), and an iPhone set to the Japanese calendar would otherwise write year 0008.
     static func localDate(_ date: Date = Date()) -> String {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
         f.dateFormat = "yyyy-MM-dd"
-        f.locale = Locale.current
         return f.string(from: date)
     }
+
+    /// The list is dated AHEAD of this phone's calendar (planned in Tokyo, now in New York).
+    /// Mirrors the Mac's listIsAhead(); the shape check keeps a malformed date from sticking.
+    var listIsAhead: Bool {
+        today.date.range(of: #"^\d{4}-\d\d-\d\d$"#, options: .regularExpression) != nil
+            && today.date > Self.localDate()
+    }
+
+    /// The day Buddy is on: the list's own date while it is ahead, else the local date (Mac buddyDay()).
+    var buddyDay: String { listIsAhead ? today.date : Self.localDate() }
 
     private func tomorrowDateString() -> String {
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
