@@ -4,11 +4,11 @@ _Last updated: 2026-12-27 (time zone fix approved by Whale for the next Mac rele
 
 ## Next
 
-0. iPhone half of the time zone fix: send a TestFlight build (`pnpm ios:beta`, only from a Mac with Xcode signed in; GitHub's Mac builds and tests the iPhone app but can't ship it). On the updated Mac, Whale checks that Buddy! closes the planner, that it stays closed, and that the tasks are all there (tested in a browser and in iPhone unit tests, not in the installed Mac app).
-1. Whale's real-device typing test: type a full sentence as a new task on the Mac (0.4.47) and the iPhone, check nothing is cut or split, then try Japanese typing on the Mac. Tell Claude the result. This is the only check of the lost-typing fix on real hardware.
+0. iPhone half of the time zone fix: owed. It goes to TestFlight from GitHub's Mac as soon as that sending step exists (the Roundhouse lead is building it; the Apple key needs signing rights first). Never ask Whale to send it from a Mac. The Mac half (0.4.49) was tested in a browser and in iPhone unit tests, not in the installed Mac app. Don't ask Whale to test it; fix it if they report something.
+1. The lost-typing fix (Mac 0.4.47) was never tested on real devices, nor was Japanese typing on the Mac. Don't ask Whale to test; if they report cut or split tasks, start here.
 2. Make the version bump also update `src-tauri/Cargo.lock`. Today the auto bump leaves main's lock one version behind, so every cargo build dirties the file.
 3. Fix iOS writing some deletion timestamps 1000x too large (milliseconds written into the seconds map). Harmless for now; needs an iOS build, so ship it with the next one.
-4. When the next iOS build goes out (`pnpm ios:beta`), check the iPhone "Update ready" card shows up and its "Update" button opens TestFlight. Build 52 (v0.4.44) has the card but can't announce itself; the next build is the first it can announce.
+4. When the next iOS build goes out, check the iPhone "Update ready" card shows up and its "Update" button opens TestFlight. Build 52 (v0.4.44) has the card but can't announce itself; the next build is the first it can announce.
 
 ### Earlier Next items (from before the 2026-12-19 wrap, kept as written; 00 and 0 are done, see the Log)
 
@@ -21,7 +21,7 @@ _Last updated: 2026-12-27 (time zone fix approved by Whale for the next Mac rele
 
 - Latest releases: Mac 0.4.44 (2026-11-30, PR #177, sent-rows fix) confirmed; Mac 0.4.45 (PR #179, combined Dependabot updates) confirmed 2026-11-30 — first release on the new Actions versions, CI green. iOS 0.4.44 build 51 (2026-11-30) VALID on TestFlight, distributed to external testers.
 - Dev machine: new Mac set up 2026-11-13. Xcode is now signed into the Apple account (2026-11-30) — required for `pnpm ios:beta` export; the ASC API key lacks cloud-signing rights. Updater signing key `~/.tauri/buddy-updater.key` is NOT on it — releases go through CI. iOS simulator here: iPhone 17, iOS 27.2 (`-destination 'id=A6B87B37-AC05-49E2-A314-A5399D01B8D1'`).
-- Sandbox notes for agents: Playwright can't launch from Bash (use the Playwright MCP); `cargo` needs `CARGO_HOME="$TMPDIR/cargo-home"`; Xcode/simulator only runs via the user's `!` line.
+- Sandbox notes for agents: Playwright can't launch from Bash (use the Playwright MCP); `cargo` needs `CARGO_HOME="$TMPDIR/cargo-home"`; Xcode and the simulator run on GitHub's Macs (`.github/workflows/apple-build.yml`), never through a line for Whale to run.
 - Buddy Cloud Supabase project (`awzkpkhsigbhfeklogzk`) on a paid org since 2026-09-28.
 - Known limits (by design): cross-device order when both devices add at once; concurrent edits to one row resolve by tie-break.
 - Not verified: sent-rows fix on real devices; 0.4.45 natively; real two-device sync of Future items (live sync harness passed).
