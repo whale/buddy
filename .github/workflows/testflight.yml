@@ -65,8 +65,8 @@ jobs:
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
 
   # Runs the chosen branch's code, so it never gets a key. Buddy Cloud's two values aren't keys to keep:
-  # every copy of Buddy has them inside. Xcode 26, because on 2026-12-27 GitHub gave this repository no Mac
-  # with Xcode 27 (`xcode-27`). From April 2027 Apple takes nothing older than that (docs/TESTFLIGHT.md).
+  # every copy of Buddy has them inside. Xcode 26, because GitHub had no Mac with Xcode 27 to spare for
+  # this repository. From April 2027 Apple takes nothing older than 27 (docs/TESTFLIGHT.md).
   build:
     needs: check
     runs-on: macos-26

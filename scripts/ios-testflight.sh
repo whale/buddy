@@ -2,7 +2,8 @@
 # Cut an iOS TestFlight build AND CONFIRM it landed at the source of truth.
 #
 # The fallback since 2026-12-27: versions for Whale go out from GitHub's Macs (docs/TESTFLIGHT.md). This
-# one needs a Mac with Xcode signed in, and is the only one that reaches the Friends group.
+# one needs a Mac with Xcode signed in, and is the only one that reaches the Friends group. Never run the
+# two at the same time: this one announces Apple's newest build to friends, and that could be Whale's.
 #
 # Why this exists (2026-07-19): fastlane's success was reported when it hadn't
 # succeeded — twice — because the command was piped (`| tail`) or had a trailing

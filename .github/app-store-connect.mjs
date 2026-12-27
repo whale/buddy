@@ -55,6 +55,9 @@ async function app(bundleId) {
 // Through Apple's own way for programs: https://developer.apple.com/videos/play/wwdc2025/324/
 async function send(appId, version, number, file) {
   try {
+    // On a second try of the same run, Apple can have it already.
+    const { data: [earlier] } = await ask(`/v1/apps/${appId}/buildUploads?filter[cfBundleVersion]=${number}`);
+    if (["PROCESSING", "COMPLETE"].includes(earlier?.attributes.state?.state)) return await confirm(appId, number);
     const ipa = readFileSync(file);
     const { data: upload } = await ask("/v1/buildUploads", {
       type: "buildUploads",
@@ -68,7 +71,11 @@ async function send(appId, version, number, file) {
     });
     // Apple says where each piece of the file goes.
     for (const piece of attributes.uploadOperations) await put(piece, ipa.subarray(piece.offset, piece.offset + piece.length));
-    await ask(`/v1/buildUploadFiles/${id}`, { type: "buildUploadFiles", id, attributes: { uploaded: true } }, "PATCH");
+    await ask(`/v1/buildUploadFiles/${id}`, { type: "buildUploadFiles", id, attributes: { uploaded: true } }, "PATCH").catch((error) => {
+      // Without a clear no from Apple, the app can still be there. Then the question below decides.
+      if (error.status < 500) throw error;
+      console.error(`Apple's answer didn't arrive: ${error.message}`);
+    });
   } catch (error) {
     finish(`Apple didn't take the app, so there is no new version on TestFlight. The reason: ${error.message}`, "error");
   }

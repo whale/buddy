@@ -188,7 +188,8 @@ recreates the exact version-skew problem the change was meant to fix (this is ho
 Therefore:
 1. A shared-plumbing change is NOT done until BOTH the Mac release AND a new iOS
    TestFlight build are cut. Say "shipped to Mac; iOS still owed" —
-   never just "shipped".
+   never just "shipped". A build from GitHub reaches Whale only, so then it's "friends'
+   iPhones still owed", until one goes to the Friends group.
 2. **Never tell the user to "update in TestFlight" without first confirming a newer
    build exists** (the last sentence of the TestFlight run on GitHub says so).
 3. Bump iOS `MARKETING_VERSION` (in `ios/project.yml`) to track the Mac version each
