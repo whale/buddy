@@ -65,11 +65,11 @@ jobs:
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
 
   # Runs the chosen branch's code, so it never gets a key. Buddy Cloud's two values aren't keys to keep:
-  # every copy of Buddy has them inside. Xcode 27, because from April 2027 Apple takes only apps built
-  # with it or later: https://developer.apple.com/app-store/submitting/
+  # every copy of Buddy has them inside. Xcode 26, because on 2026-12-27 GitHub gave this repository no Mac
+  # with Xcode 27 (`xcode-27`). From April 2027 Apple takes nothing older than that (docs/TESTFLIGHT.md).
   build:
     needs: check
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 25
     env:
       BUILD: ${{ needs.check.outputs.build }}
@@ -100,7 +100,7 @@ jobs:
   # A fresh machine with only this workflow's own scripts and the finished app.
   sign:
     needs: [check, build]
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 15
     env:
       BUILD: ${{ needs.check.outputs.build }}

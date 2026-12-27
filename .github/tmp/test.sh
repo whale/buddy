@@ -25,7 +25,7 @@ p -replace CFBundleIdentifier -string com.example.other; no "another app" "$F" i
 p -replace CFBundleVersion -string 52; no "another number" "$F" inspect; fresh
 p -replace CFBundleShortVersionString -string 1.0b2; no "a strange version" "$F" inspect; fresh
 p -remove ITSAppUsesNonExemptEncryption; no "no encryption answer" "$F" inspect; fresh
-p -replace UIDeviceFamily -json '[1,2]'; no "for iPad too" "$F" inspect; fresh
+p -replace UIDeviceFamily -json '[1]'; no "for other devices" "$F" inspect; fresh
 p -remove CFBundleIcons; no "no icon" "$F" inspect; fresh
 rm "$P/PrivacyInfo.xcprivacy"; no "no privacy list" "$F" inspect; fresh
 mkdir -p "$P/PlugIns/X.appex"; p -convert xml1 -o "$P/PlugIns/X.appex/Info.plist"; cp "$P/PrivacyInfo.xcprivacy" "$P/PlugIns/X.appex/"; no "something extra inside" "$F" inspect; fresh

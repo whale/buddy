@@ -19,6 +19,8 @@ folder=ios project=Buddy.xcodeproj scheme=Buddy product=Buddy.app
 bundles=(fyi.whale.buddy)
 # For each of those, what it has to be allowed to do (its entitlements), as a question for jq.
 rights=(true)
+# iPhone and iPad, like every version so far: XcodeGen's own setting wins from the "1" in ios/project.yml.
+devices='[1,2]'
 # Secrets it needs besides Apple's.
 extra=(BUDDY_CLOUD_URL BUDDY_CLOUD_ANON_KEY)
 
@@ -132,9 +134,8 @@ inspect() {
     stop "Nothing was sent, because the app has no icon."
   [ "$(plist ITSAppUsesNonExemptEncryption "$app")" = false ] ||
     stop "Nothing was sent, because the app doesn't answer Apple's question about encryption."
-  # For iPad too, Apple wants every screen direction.
-  [ "$(plutil -extract UIDeviceFamily json -o - "$app/Info.plist")" = '[1]' ] ||
-    stop "Nothing was sent, because the app is no longer for iPhone only."
+  [ "$(plutil -extract UIDeviceFamily json -o - "$app/Info.plist")" = "$devices" ] ||
+    stop "Nothing was sent, because the app is for other devices (iPhone, iPad) than before."
   verify
   echo "This is $product $version ($BUILD)."
 }
