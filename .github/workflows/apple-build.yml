@@ -1,11 +1,12 @@
 # Builds Buddy for iPhone on GitHub's Mac and runs its unit tests, so nobody's own Mac is needed
-# to check a change. Nothing is signed and nothing ships: TestFlight is still `pnpm ios:beta`.
+# to check a change, and puts pictures of the app on the pull request (.github/screenshots.sh).
+# Nothing is signed and nothing ships: TestFlight is still `pnpm ios:beta`.
 # The Mac app has its own workflow (release-mac.yml).
 name: iPhone build
 
 on:
   pull_request:
-    paths: ["ios/**", "design/escalation-tokens.json", ".github/workflows/apple-build.yml"]
+    paths: ["ios/**", "design/escalation-tokens.json", ".github/workflows/apple-build.yml", ".github/screenshots.sh"]
   workflow_dispatch:
 
 permissions:
@@ -40,3 +41,41 @@ jobs:
           xcodebuild test -project Buddy.xcodeproj -scheme Buddy -only-testing:BuddyTests \
             -destination "id=$SIMULATOR" -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
+      # Sample tasks from ScreenshotHarness.swift, never real ones: this repo is public.
+      - name: Pictures of the app
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        working-directory: .
+        run: |
+          .github/screenshots.sh take ios/build \
+            "today -uiFixture lvl0" \
+            "too-many-tasks -uiFixture lvl2" \
+            "history -uiFixture history"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 1
+
+  # Puts the pictures on the pull request. A separate machine, so nothing that builds or runs the
+  # app ever holds a key that can write.
+  show:
+    needs: build
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pictures
+          path: pictures
+      - run: .github/screenshots.sh show
+        env:
+          GH_TOKEN: ${{ github.token }}
