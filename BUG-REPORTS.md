@@ -1,4 +1,4 @@
-# Buddy bug reports — where they go & how to turn them on
+# Buddy bug reports — where they go
 
 When someone clicks **Report a bug** in Buddy, the app sends a screenshot + a bit
 of diagnostic info to a tiny web function, which files it as a **GitHub issue in a
@@ -8,43 +8,23 @@ email-to-yourself.
 **Why private:** a screenshot shows your task text, and the Buddy code repo is
 public — so reports go to a separate **private** repo instead.
 
-Until the four setup steps below are done, Buddy quietly falls back to the old
-"open a mail draft" behaviour, so nothing is ever lost.
+**Not switched on yet.** Until it is, Buddy opens a mail draft instead, so nothing is lost.
 
 ---
 
-## One-time setup (about 10 minutes)
+## What it still needs
 
-### Step 1 — Make the private inbox repo
-1. Go to **https://github.com/new**
-2. Repository name: type **`buddy-bugs`**
-3. Click the **Private** circle.
-4. Click **Create repository**.
+The chat that works on Buddy does this, when Whale asks for it. Never hand Whale these as steps to click through.
 
-### Step 2 — Make a key the function can use
-1. Go to **https://github.com/settings/tokens?type=beta** (fine-grained tokens).
-2. Click **Generate new token**.
-3. Name: type **`buddy-bug-reports`**.
-4. Under **Repository access**, choose **Only select repositories** → pick **`buddy-bugs`**.
-5. Under **Permissions → Repository permissions**, set **Issues** to **Read and write**, and **Contents** to **Read and write**.
-6. Click **Generate token**, then **copy** the token (a long `github_pat_…` string). Keep this tab open.
+1. A private repository, `whale/buddy-bugs`.
+2. A way for the function to write there and nowhere else: only `buddy-bugs`, only issues and files. Look first for
+   one that needs no new key. If there is none, ask Whale for that one key, once, with every step from the start.
+   It is never pasted into a chat.
+3. `api/bug-report.js` online, with `GITHUB_TOKEN` (that key) and `BUG_REPO` (`whale/buddy-bugs`).
+4. Its address in `BUG_ENDPOINT` in `dist/index.html`, keeping `/api/bug-report` at the end. Then a new version, per
+   `RELEASE-UPDATER.md`.
 
-### Step 3 — Put the function online (Vercel)
-1. Go to **https://vercel.com/new**.
-2. Click **Import** next to your **`buddy`** repository.
-3. Before clicking Deploy, open **Environment Variables** and add two:
-   - Name: **`GITHUB_TOKEN`** — Value: paste the token from Step 2.
-   - Name: **`BUG_REPO`** — Value: type **`whale/buddy-bugs`**.
-4. Click **Deploy**.
-5. When it finishes, copy the site address it gives you (looks like **`https://buddy-xxxx.vercel.app`**).
-
-### Step 4 — Point Buddy at it
-1. In `dist/index.html`, find the line that starts with **`const BUG_ENDPOINT =`**.
-2. Replace the placeholder URL with your address from Step 3, keeping the
-   `/api/bug-report` at the end, e.g. **`https://buddy-xxxx.vercel.app/api/bug-report`**.
-3. Build a new Buddy and ship it (per `RELEASE-UPDATER.md`).
-
-That's it. Click **Report a bug** in Buddy → a new issue appears in **`buddy-bugs`**.
+Test: **Report a bug** in Buddy makes an issue in `buddy-bugs`.
 
 ---
 
