@@ -4,8 +4,8 @@ _Last updated: 2026-12-27 (time zone fix approved by Whale for the next Mac rele
 
 ## Next
 
-0. iPhone half of the time zone fix: owed. It goes to TestFlight from GitHub's Mac as soon as that sending step exists (the Roundhouse lead is building it; the Apple key needs signing rights first). Never ask Whale to send it from a Mac. On the updated Mac, Whale checks that Buddy! closes the planner, that it stays closed, and that the tasks are all there (tested in a browser and in iPhone unit tests, not in the installed Mac app).
-1. Whale's real-device typing test: type a full sentence as a new task on the Mac (0.4.47) and the iPhone, check nothing is cut or split, then try Japanese typing on the Mac. Tell Claude the result. This is the only check of the lost-typing fix on real hardware.
+0. iPhone half of the time zone fix: owed. It goes to TestFlight from GitHub's Mac as soon as that sending step exists (the Roundhouse lead is building it; the Apple key needs signing rights first). Never ask Whale to send it from a Mac. The Mac half (0.4.49) was tested in a browser and in iPhone unit tests, not in the installed Mac app. Don't ask Whale to test it; fix it if they report something.
+1. The lost-typing fix (Mac 0.4.47) was never tested on real devices, nor was Japanese typing on the Mac. Don't ask Whale to test; if they report cut or split tasks, start here.
 2. Make the version bump also update `src-tauri/Cargo.lock`. Today the auto bump leaves main's lock one version behind, so every cargo build dirties the file.
 3. Fix iOS writing some deletion timestamps 1000x too large (milliseconds written into the seconds map). Harmless for now; needs an iOS build, so ship it with the next one.
 4. When the next iOS build goes out, check the iPhone "Update ready" card shows up and its "Update" button opens TestFlight. Build 52 (v0.4.44) has the card but can't announce itself; the next build is the first it can announce.
