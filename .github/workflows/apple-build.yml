@@ -112,6 +112,20 @@ jobs:
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
       # Xcode films every gesture test and keeps the film of one that fails.
+      # TEMPORARY, with the step above.
+      - name: "Temporary: pictures the gesture tests made"
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          for r in small gestures; do
+            [ -d $r.xcresult ] && xcrun xcresulttool export attachments --path $r.xcresult --output-path temporary/$r
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: temporary
+          path: ios/temporary
+          retention-days: 7
       - name: Film of the gestures that failed
         if: failure() && steps.gestures.outcome == 'failure'
         run: xcrun xcresulttool export attachments --path gestures.xcresult --output-path failed-gestures

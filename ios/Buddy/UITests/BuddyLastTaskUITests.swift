@@ -83,6 +83,10 @@ final class BuddyLastTaskUITests: XCTestCase {
         XCTAssertTrue(keyboard.exists, "Scrolling must not put the keyboard away")
         XCTAssertLessThanOrEqual(two.frame.maxY, keyboard.frame.minY + 1, "The last task must scroll clear of the keyboard")
         XCTAssertGreaterThan(two.frame.height, lineH * 1.6, "Both lines must show")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Last task with the keyboard up"
+        shot.lifetime = .keepAlways
+        add(shot)
 
         two.tap()
         let next = app.textViews["task-editor-lt-last"].firstMatch
