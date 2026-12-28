@@ -125,7 +125,9 @@ final class BuddyLastTaskUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         app.typeText("\n")
-        XCTAssertTrue(app.staticTexts[last + more].waitForExistence(timeout: 3), "Every character is kept")
+        // Not app.staticTexts[...]: that takes 128 characters at most.
+        let whole = app.staticTexts.matching(NSPredicate(format: "label == %@", last + more)).firstMatch
+        XCTAssertTrue(whole.waitForExistence(timeout: 3), "Every character is kept")
     }
 
     /// The "moved to Future" card takes room from the list: tapping a task still must not move its text.

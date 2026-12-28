@@ -521,11 +521,12 @@ struct TodayView: View {
             // the Boss Mode row (at 5+ done), then active rows. Modeled as one typed list so the
             // between-row dividers stay a simple `i > 0` check.
             let rows = listRows
-            // How much of the card the keyboard covers: that much room under the last row, so every
-            // task can be scrolled clear of it, read and tapped while another one is being typed in.
+            // How much of the card the keyboard covers (and the lift's 12pt of air): that much room
+            // under the last row, so every task can be scrolled clear of it, read and tapped while
+            // another one is being typed in.
             let card = geo.frame(in: .named(Self.columnSpace))
             let covered: CGFloat = editingId == nil || !keyboardTop.isFinite ? 0
-                : max(0, places.columnTop + card.maxY - keyboardLift - keyboardTop)
+                : max(0, places.columnTop + card.maxY + 12 - keyboardLift - keyboardTop)
             // The rows share the card's height (RowColumn). Only when they need more than that is
             // there anything to scroll. One view tree for both: switching mid-edit drops the focus.
             ScrollViewReader { list in
