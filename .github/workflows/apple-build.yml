@@ -69,6 +69,9 @@ jobs:
         timeout-minutes: 20
         run: |
           set -o pipefail
+          # A fresh copy: the unit tests run inside the app, and what they leave behind (such as the
+          # "moved to Future" card) would be on the screen here too.
+          xcrun simctl uninstall "$SIMULATOR" fyi.whale.buddy || true
           xcrun simctl ui "$SIMULATOR" appearance light
           # No "Speed up your typing" lesson over the keyboard.
           xcrun simctl spawn "$SIMULATOR" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -int 1
