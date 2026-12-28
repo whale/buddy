@@ -40,6 +40,7 @@ struct TodayView: View {
         var columnTop: CGFloat = 0                        // the column's top without the lift, screen coords
         var card = CGRect.zero                            // the list card, within the column
         var rowsTop: CGFloat = 0                          // the first row's top, within the card (moves with scrolling)
+        var cursorAtEnd = true                            // typing at the end of the text, not in the middle
     }
     private static let columnSpace = "today-column", cardSpace = "today-card", rowsSpace = "today-rows"
 
@@ -564,7 +565,7 @@ struct TodayView: View {
                 .coordinateSpace(name: Self.cardSpace)
                 // Typing can make the rows taller than the card: keep the end of the text in view.
                 .onChange(of: editorBottom) { _, bottom in
-                    guard let editingId, places.rowsTop + bottom > card.height + 0.5 else { return }
+                    guard let editingId, places.cursorAtEnd, places.rowsTop + bottom > card.height + 0.5 else { return }
                     list.scrollTo("row-\(editingId)", anchor: .bottom)
                 }
             }
@@ -609,22 +610,24 @@ struct TodayView: View {
             // modifiers does the layout, and the UITextView is overlaid onto its
             // bounds — the swap cannot move the text by construction (R2-1: a
             // UITextView's own line box is ~2pt taller than SwiftUI Text, which
-            // made the row jump on every metric-matching attempt).
+            // made the row jump on every metric-matching attempt). Those 2pt are
+            // below the letters, so the tops line up.
             Text(editText.isEmpty ? " " : editText)
                 .font(.geist(fit.font, .medium)).tracking(-0.48).lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)   // the editor gets the row's width, so it wraps like the text did
                 .opacity(0)
-                .overlay(
+                .overlay(alignment: .topLeading) {
                     InlineTaskEditor(
                         text: editorText(for: task.id),
                         fontSize: fit.font,
                         textColor: UIColor(theme.escalationText),
                         accessibilityIdentifier: "task-editor-\(task.id)",
                         wrapsToProposedWidth: true,
+                        cursorAtEnd: { places.cursorAtEnd = $0 },
                         onCommit: { commitEdit(id: task.id) }
                     )
-                )
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .padding(.horizontal, 32).padding(.vertical, fit.vpad)
                 .background(GeometryReader { g in
@@ -735,8 +738,8 @@ struct TodayView: View {
     }
 
     /// Going from one task straight to the next keeps what was typed (Mac parity, flow F04).
-    private func commitOpenEdit() {
-        if let current = editingId { commitEdit(id: current) }
+    private func commitOpenEdit(sweep: Bool = true) {
+        if let current = editingId { commitEdit(id: current, sweep: sweep) }
     }
 
     private func addTask() {
@@ -755,20 +758,21 @@ struct TodayView: View {
     }
 
     private func startEdit(task: BuddyTask) {
-        commitOpenEdit()
+        commitOpenEdit(sweep: false)    // the tapped row may be an untitled one: it must still be there
         editText = task.text            // keep the existing text (don't blank the row)
         editingId = task.id
         store.isEditing = true          // sync adopt() defers while a row edit is in flight
     }
 
-    private func commitEdit(id: String) {
+    private func commitEdit(id: String, sweep: Bool = true) {
         guard editingId == id else { return }
         let text = editText
         editingId = nil
         editorBottom = 0
+        places.cursorAtEnd = true
         store.isEditing = false         // edit committed — the next sync pass may adopt again
         store.commitEdit(id: id, text: text)
-        store.sweepStrandedBlanks()     // and clear any earlier untitled row still holding a slot
+        if sweep { store.sweepStrandedBlanks() }   // and clear any earlier untitled row still holding a slot
     }
 
     // MARK: - Date + weather helpers
@@ -796,6 +800,7 @@ struct InlineTaskEditor: UIViewRepresentable {
     let textColor: UIColor
     let accessibilityIdentifier: String
     var wrapsToProposedWidth = false   // opt-in (Future rows): wrap at the offered width instead of one long line
+    var cursorAtEnd: (Bool) -> Void = { _ in }   // on every change, before `text` is set
     let onCommit: () -> Void
 
     // Without this a non-scrolling UITextView reports its one-line natural width, so long
@@ -826,10 +831,11 @@ struct InlineTaskEditor: UIViewRepresentable {
         context.coordinator.parent = self
         view.accessibilityIdentifier = accessibilityIdentifier
         // Match the Text row's metrics EXACTLY (font + kern −0.48 + lineSpacing 2),
-        // so the editor swap is pixel-stable (R2-1).
+        // so the editor swap is pixel-stable (R2-1). A UITextView also puts the font's own
+        // leading (2.4pt at 24pt) under each line, which Text doesn't: it counts toward the 2.
         let font = UIFont(name: "Geist-Medium", size: fontSize) ?? .systemFont(ofSize: fontSize, weight: .medium)
         let para = NSMutableParagraphStyle()
-        para.lineSpacing = 2
+        para.lineSpacing = max(0, 2 - font.leading)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font, .foregroundColor: textColor, .kern: -0.48, .paragraphStyle: para,
         ]
@@ -861,6 +867,7 @@ struct InlineTaskEditor: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
+            parent.cursorAtEnd(textView.selectedRange.upperBound >= textView.text.utf16.count)
             parent.text = textView.text
         }
 

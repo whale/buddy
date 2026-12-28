@@ -35,7 +35,7 @@ final class BuddyLastTaskUITests: XCTestCase {
 
     /// Tap the last task: its editor shows the whole text, inside the screen and above the keyboard.
     private func assertOpens(_ app: XCUIApplication) {
-        let lineH = app.staticTexts[first].frame.height
+        let lineH = app.staticTexts[first].frame.height, textH = app.staticTexts[last].frame.height
         app.staticTexts[last].tap()
         let editor = app.textViews["task-editor-lt-last"].firstMatch
         XCTAssertTrue(editor.waitForExistence(timeout: 3), "Tapping the last task must open it")
@@ -44,6 +44,7 @@ final class BuddyLastTaskUITests: XCTestCase {
         sleep(1)
         XCTAssertEqual(editor.value as? String, last)
         XCTAssertGreaterThan(editor.frame.height, lineH * 1.8, "The editor must show both lines")
+        XCTAssertEqual(editor.frame.height, textH, accuracy: 4, "The lines must stay where they were")
         XCTAssertGreaterThanOrEqual(editor.frame.minX, 0)
         XCTAssertLessThanOrEqual(editor.frame.maxX, app.windows.firstMatch.frame.maxX, "The text must wrap, not run off the screen")
         XCTAssertLessThanOrEqual(editor.frame.maxY, keyboard.frame.minY + 1, "The editor must stay above the keyboard")
