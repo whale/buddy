@@ -29,11 +29,14 @@ touches colors" still runs the interaction pass on its platform — the
       If the two builds disagree about whether a row is live, they push at each
       other every 1.5s with the task visibly flickering. That is worse than most
       bugs you'd be fixing. Caught exactly this on 2026-08-08.
-- [ ] `cd ios && xcodebuild test …BuddyTests` — unit suite (incl. token parity
-      vs `design/escalation-tokens.json`, merge vectors shared with the Mac)
-- [ ] `cd ios && xcodebuild test …BuddyUITests` — interaction suite on a real
-      simulator: tap-to-edit stays in place · keyboard reveal · Future scrolls
-      · **swipe tray actions FIRE** (not just show) · sheet pass
+- [ ] The **iPhone build** run is green (`.github/workflows/apple-build.yml`). GitHub's Mac starts it on every
+      pull request that changes the iPhone app; for another branch:
+      `gh workflow run apple-build.yml --ref <branch>`. Never on a Mac at home. It runs:
+      - `BuddyTests` — unit suite (incl. token parity vs `design/escalation-tokens.json`, merge vectors shared
+        with the Mac)
+      - `BuddyUITests` — interaction suite, real gestures on a simulator: tap-to-edit stays in place · keyboard
+        reveal · Future scrolls, adds and shrinks to fit · **swipe tray actions FIRE** (not just show) · task
+        limit · sheet pass. When one fails, its film is in the run's `failed-gestures` file.
 - [ ] `cd src-tauri && cargo check`
 - [ ] `pnpm icons:qa` — if the release touches app icons: compiles `Buddy.icon`,
       renders it through the REAL macOS icon pipeline (NSWorkspace), and asserts
@@ -70,6 +73,9 @@ ask Whale to build or run it.
       install the previous release and take the actual update.
 
 ## 4 · iOS interactive pass (simulator, `-uiFixture` states)
+
+On GitHub's Mac only: its pictures and gesture tests (§ 1) show part of this. For the rest, add a picture or a
+test there, or say before the release what nobody has looked at.
 
 - [ ] `xcrun simctl launch booted fyi.whale.buddy -uiFixture lvl1` (and lvl2):
       red states match the Mac.

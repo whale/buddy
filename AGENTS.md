@@ -156,9 +156,10 @@ about it is not verification (that's how "Future scrolls now" shipped broken).
 
 - **Mac web:** serve `dist/` + Playwright — screenshots per state, computed-style
   reads, and transition sampling (poll `getComputedStyle().transform` mid-flight).
-- **iOS:** the pictures GitHub's Mac puts on the pull request. Something they don't show, such as a gesture:
-  add it to the tests that run there, in the booted simulator (`-uiFixture` for a known state, XCUITest for
-  gestures, `xcrun simctl io booted screenshot` / `recordVideo` for the evidence).
+- **iOS:** GitHub's Mac, on every pull request that changes the iPhone app (`.github/workflows/apple-build.yml`).
+  It puts pictures on the pull request and does the gestures in `ios/Buddy/UITests` on a simulator: tap to edit,
+  typing, scrolling, swiping. A gesture that fails leaves its film in the run's `failed-gestures` file. Something
+  neither shows: add a picture (`-uiFixture` for a known state) or a gesture test there.
 - **Mac native:** the window itself can't be looked at from a chat yet. Say so instead of building it on
   Whale's Mac (Whale, 2026-12-27: Mac and iPhone work happens on GitHub's Macs, never on a Mac at home).
 - **Motion/gesture bugs need video or frame sampling**, not a single still.

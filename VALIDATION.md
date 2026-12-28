@@ -36,7 +36,9 @@ Runs headless (Chromium + the Swift toolchain). **Expect `✅ PASS — 10/10`:**
 - `iOS envelope parity (Swift CryptoKit == Mac WebCrypto)` — the interop linchpin
 
 Exit code is non-zero on any failure. If the Swift line says `SKIPPED`, you're
-not on macOS — run it on a Mac to get the interop proof.
+not on macOS, so the interop proof is missing. GitHub's Mac gives it: it runs this
+whole command on `main` every 6 hours (`.github/workflows/sync-watchdog.yml`), and
+on another branch with `gh workflow run sync-watchdog.yml --ref <branch>`.
 
 **What the guards prove** (`__buddy.skewTest`, `dist/index.html`):
 
@@ -55,21 +57,24 @@ not a regression.
 
 ---
 
-## 2. Full iOS suite (compiles the app + runs every unit test)
+## 2. Full iOS suite (compiles the app, runs every unit and gesture test)
+
+GitHub's Mac runs it on every pull request that changes the iPhone app: the
+**iPhone build** run (`.github/workflows/apple-build.yml`). For another branch:
 
 ```
-cd ios && xcodebuild test -project Buddy.xcodeproj -scheme Buddy \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
-  -only-testing:BuddyTests
+gh workflow run apple-build.yml --ref <branch>
 ```
 
-**Expect `TEST SUCCEEDED`.** The crypto/interop tests are in
+**Expect a green run.** It builds the app, then runs `BuddyTests` (units) and
+`BuddyUITests` (gestures) on an iPhone simulator. The crypto/interop tests are in
 `BlobCryptoTests` — `testWireV2EnvelopeVectorMatchesSharedPin` (the same vector
-as §trust-chain), `testWireV2AADTamperThrows`, `testWireV2Detection`. To run just
-those: append `/BlobCryptoTests`. The **sync-behaviour** tests are in
+as §trust-chain), `testWireV2AADTamperThrows`, `testWireV2Detection`; the run's log
+names each one. The **sync-behaviour** tests are in
 `BuddySyncTests` (mutual-unlink detection, wire round-trip, concurrent-race) +
 `BuddyMergeTests` (overflow → Future, Mac-priority, notice, dismiss) and the
-Mac↔iOS `contentKey` byte-parity pin in `Slice2MergeTests`.
+Mac↔iOS `contentKey` byte-parity pin in `Slice2MergeTests`. The five
+`SupabaseSyncLiveTests` skip themselves there: they need a local Supabase, which that Mac doesn't have.
 
 ---
 
