@@ -125,6 +125,27 @@ final class BuddyLastTaskUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Water the plants today"].isHittable, "The list is back where it was")
     }
 
+    /// A list much taller than the card, scrolled to its end: a task that is already clear of the keyboard
+    /// stays where it is when it opens (a lift that ignored the scrolling pushed it off the top).
+    func testTappingATaskInAScrolledListKeepsItInPlace() {
+        let app = launch("last-task-long-list")
+        let tasks = (1...6).map { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Errand \($0):")).firstMatch }
+        XCTAssertTrue(tasks[0].waitForExistence(timeout: 5))
+        let list = app.scrollViews.firstMatch
+        for _ in 1...3 { scrollUp(app, from: list) }
+        XCTAssertLessThanOrEqual(tasks[5].frame.maxY, list.frame.maxY + 1, "The list must be scrolled to its end")
+        guard let n = tasks.firstIndex(where: { $0.frame.minY >= list.frame.minY }) else { return XCTFail("No whole task in the card") }
+        let before = tasks[n].frame
+        tasks[n].tap()
+        let editor = app.textViews["task-editor-ll\(n + 1)"].firstMatch
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 3) && keyboard.waitForExistence(timeout: 3))
+        sleep(1)
+        XCTAssertLessThan(before.maxY, keyboard.frame.minY - 30, "This test needs a task that is clear of the keyboard")
+        assertStandsStill(editor)
+        XCTAssertLessThanOrEqual(abs(editor.frame.minY - before.minY), 5, "Opening task \(n + 1) moved it from \(before.minY) to \(editor.frame.minY)")
+    }
+
     /// Typing makes the last task longer than the card has room for: its end stays in view.
     func testTypingALongLastTaskKeepsItsEndInView() {
         let app = launch("last-task")

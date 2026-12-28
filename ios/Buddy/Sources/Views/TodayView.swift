@@ -270,8 +270,8 @@ struct TodayView: View {
     }
 
     // Keyboard avoidance: from where the row is WITHOUT the lift (see Places), so the lift can't feed on
-    // itself, and as if the list isn't scrolled: scrolled, the row is only higher. Never more than the
-    // card needs: what is below the card's edge has to be scrolled to (see listCard).
+    // itself. Scrolling the list while typing doesn't change it. Never more than the card needs: what is
+    // below the card's edge has to be scrolled to (see listCard).
     private func updateKeyboardLift() {
         let target: CGFloat
         if editingId == nil || keyboardTop == .infinity {
@@ -279,7 +279,7 @@ struct TodayView: View {
         } else if editorBottom == 0 {
             return                                        // the editor isn't on screen yet
         } else {
-            let below = max(0, places.cardHeight - editorBottom)   // what is under the row, in the card
+            let below = max(0, places.cardHeight - places.rowsTop - editorBottom)   // what is under the row, in the card
             target = max(0, cardBottom - below + 12 - keyboardTop)
         }
         guard abs(target - keyboardLift) > 0.5 else { return }

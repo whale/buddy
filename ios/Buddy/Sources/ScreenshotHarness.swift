@@ -162,6 +162,14 @@ enum ScreenshotHarness {
             items.append(BuddyTask(id: lastTaskID, text: "Pick up the parcel from the post office", state: .neutral))
             store.seedForScreenshot(tasks: items)
             return (store, .none, false, false)
+        case "last-task-long-list":
+            // Much taller than the card: a day with many done tasks, and six long ones under them.
+            let done = (1...14).map { BuddyTask(id: "ll-done\($0)", text: "Small job \($0)", state: .done, doneAt: Date()) }
+            let long = (1...6).map {
+                BuddyTask(id: "ll\($0)", text: "Errand \($0): carry the folding chairs from the hall back to the neighbours and thank them with a cake", state: .neutral)
+            }
+            store.seedForScreenshot(tasks: done + long)
+            return (store, .none, false, false)
         case "sync-notice":
             // The overflow banner sits above the date card; alarmTasks = 6 active → lvl2 (red).
             store.seedForScreenshot(tasks: MockData.alarmTasks)
