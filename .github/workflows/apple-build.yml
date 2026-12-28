@@ -1,5 +1,5 @@
-# THROWAWAY, on the branch claude/swipe-check only: one gesture test, unchanged from main, many times over
-# on main and on claude/today-last-task. Never to be merged.
+# THROWAWAY, on the branch claude/swipe-check only: the last task opened many times over, with the numbers
+# written down, as claude/today-last-task is now and with a candidate repair. Never to be merged.
 name: iPhone build
 on:
   workflow_dispatch:
@@ -9,16 +9,14 @@ concurrency:
   group: swipe-check-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  swipe:
-    name: swipe on ${{ matrix.name }}
+  lift:
+    name: last task, ${{ matrix.name }}
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: main, ref: 1f69199 }
-          - { name: branch, ref: 5ee44e6 }
+        name: [now, fix]
     defaults:
       run:
         working-directory: ios
@@ -27,13 +25,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: The version to check, with main's test
+      - name: The version to check
         working-directory: .
         run: |
-          git checkout -q ${{ matrix.ref }}
-          git checkout -q 1f69199 -- ios/Buddy/UITests/BuddyFieldReportUITests.swift
-          git log --oneline -1
-          git diff --stat 1f69199 -- ios/Buddy/UITests/BuddyFieldReportUITests.swift
+          cp -R check /tmp/check
+          git checkout -q 65c9147
+          git apply /tmp/check/${{ matrix.name }}.patch
+          git diff --stat
       - name: Make the Xcode project
         run: |
           brew install --quiet xcodegen
@@ -46,23 +44,30 @@ jobs:
           xcodebuild build-for-testing -project Buddy.xcodeproj -scheme Buddy \
             -destination "id=$id" -derivedDataPath build CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
           xcrun simctl bootstatus "$id" -b
-      - name: The swipe test, 30 times
-        timeout-minutes: 20
+      - name: The last task, many times
+        timeout-minutes: 30
         run: |
+          touch /tmp/lift.log
           xcrun simctl ui "$SIMULATOR" appearance light
           xcrun simctl spawn "$SIMULATOR" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -int 1
-          xcodebuild test-without-building -project Buddy.xcodeproj -scheme Buddy \
-            -only-testing:BuddyUITests/BuddyFieldReportUITests/testSwipeActionButtonFires -test-iterations 30 \
-            -destination "id=$SIMULATOR" -derivedDataPath build -resultBundlePath swipe.xcresult \
-            CODE_SIGNING_ALLOWED=NO > swipe.log 2>&1 || true
-          grep -E "^Test Case .*(passed|failed)|error:" swipe.log || tail -50 swipe.log
-          echo "RESULT ${{ matrix.name }}: $(grep -cE "^Test Case .* passed" swipe.log) passed, $(grep -cE "^Test Case .* failed" swipe.log) failed"
-          xcrun xcresulttool export attachments --path swipe.xcresult --output-path films || true
+          t=BuddyUITests/BuddyLastTaskUITests
+          for part in "testLastTaskStaysAboveTheKeyboardFromTheStart 40" "testLastTaskIsWholeAndOpens 10" "testTypingALongLastTaskKeepsItsEndInView 10"; do
+            read -r test times <<< "$part"
+            echo "=== $test" | tee -a /tmp/lift.log
+            xcodebuild test-without-building -project Buddy.xcodeproj -scheme Buddy \
+              -only-testing:$t/$test -test-iterations "$times" \
+              -destination "id=$SIMULATOR" -derivedDataPath build -resultBundlePath $test.xcresult \
+              CODE_SIGNING_ALLOWED=NO > $test.log 2>&1 || true
+            grep -E "^Test Case .*(passed|failed)|error:" $test.log || tail -50 $test.log
+            echo "RESULT ${{ matrix.name }} $test: $(grep -cE "^Test Case .* passed" $test.log) passed, $(grep -cE "^Test Case .* failed" $test.log) failed"
+            xcrun xcresulttool export attachments --path $test.xcresult --output-path films/$test || true
+          done
+          cp /tmp/lift.log lift.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: swipe-${{ matrix.name }}
+          name: lift-${{ matrix.name }}
           path: |
             ios/films
-            ios/swipe.log
+            ios/*.log
           retention-days: 7

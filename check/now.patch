@@ -1,0 +1,64 @@
+diff --git a/ios/Buddy/Sources/Views/TodayView.swift b/ios/Buddy/Sources/Views/TodayView.swift
+index 451a201..3a4f0a3 100644
+--- a/ios/Buddy/Sources/Views/TodayView.swift
++++ b/ios/Buddy/Sources/Views/TodayView.swift
+@@ -148,7 +148,7 @@ struct TodayView: View {
+             .background(GeometryReader { g in   // an offset doesn't change the frame: this is the place without the lift
+                 Color.clear
+                     .onAppear { places.columnTop = g.frame(in: .global).minY }
+-                    .onChange(of: g.frame(in: .global).minY) { _, v in places.columnTop = v }
++                    .onChange(of: g.frame(in: .global).minY) { _, v in places.columnTop = v; liftLog("columnTop") }
+             })
+             // The bottom bar runs off the bottom edge, and the keyboard must NOT shrink the layout: a
+             // rising keyboard changed geo.size, retriggered recomputeFit mid-add and made the whole
+@@ -263,6 +263,11 @@ struct TodayView: View {
+     // Keyboard avoidance: from where the row is WITHOUT the lift, so the lift can't feed on itself.
+     // Scrolling the list while typing doesn't change it either. Never more than the card needs: what
+     // is below the card's edge has to be scrolled to (see listCard).
++    private func liftLog(_ what: String) {
++        let line = "\(Date().timeIntervalSince1970) pid \(ProcessInfo.processInfo.processIdentifier) \(what) | kb \(keyboardTop) columnTop \(places.columnTop) card \(places.card) rowsTop \(places.rowsTop) editorBottom \(editorBottom) font \(fit.font) \(fit.vpad)\n"
++        let path = "/tmp/lift.log"
++        if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); h.closeFile() }
++    }
+     private func updateKeyboardLift() {
+         let target: CGFloat
+         if editingId == nil || keyboardTop == .infinity {
+@@ -273,6 +278,7 @@ struct TodayView: View {
+             let row = places.card.minY + places.rowsTop + editorBottom
+             target = max(0, places.columnTop + min(row, places.card.maxY) + 12 - keyboardTop)
+         }
++        liftLog("lift \(target) was \(keyboardLift)")
+         guard abs(target - keyboardLift) > 0.5 else { return }
+         withAnimation(.easeOut(duration: 0.25)) { keyboardLift = target }
+     }
+@@ -556,7 +562,7 @@ struct TodayView: View {
+                         .background(GeometryReader { g in
+                             Color.clear
+                                 .onAppear { places.rowsTop = g.frame(in: .named(Self.cardSpace)).minY }
+-                                .onChange(of: g.frame(in: .named(Self.cardSpace)).minY) { _, v in places.rowsTop = v }
++                                .onChange(of: g.frame(in: .named(Self.cardSpace)).minY) { _, v in places.rowsTop = v; liftLog("rowsTop") }
+                         })
+                         Color.clear.frame(height: covered)
+                     }
+diff --git a/ios/Buddy/UITests/BuddyLastTaskUITests.swift b/ios/Buddy/UITests/BuddyLastTaskUITests.swift
+index 6fc8336..e61654c 100644
+--- a/ios/Buddy/UITests/BuddyLastTaskUITests.swift
++++ b/ios/Buddy/UITests/BuddyLastTaskUITests.swift
+@@ -67,6 +67,17 @@ final class BuddyLastTaskUITests: XCTestCase {
+         checkLastTask("last-task", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+     }
+ 
++    /// Open for typing from the first moment, while the app is still starting and the keyboard comes up.
++    func testLastTaskStaysAboveTheKeyboardFromTheStart() {
++        let app = launch("last-task-editing")
++        let editor = app.textViews["task-editor-lt-last"].firstMatch
++        let keyboard = app.keyboards.firstMatch
++        XCTAssertTrue(editor.waitForExistence(timeout: 5) && keyboard.waitForExistence(timeout: 5))
++        sleep(2)
++        XCTAssertLessThanOrEqual(editor.frame.maxY, keyboard.frame.minY + 1, "The last task must not be behind the keyboard")
++        XCTAssertGreaterThanOrEqual(editor.frame.minY, 0)
++    }
++
+     /// While another task is being typed in, the list scrolls far enough to read and open the last one.
+     func testLastTaskIsReachableWithTheKeyboardUp() {
+         let app = launch("last-task")
