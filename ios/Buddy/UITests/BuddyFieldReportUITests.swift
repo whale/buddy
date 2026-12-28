@@ -101,20 +101,28 @@ final class BuddyFieldReportUITests: XCTestCase {
     /// bailed, the row rubber-banded, and only the second pull worked.)
     func testSlowFirstSwipeOpensTray() throws {
         let app = launch(fixture: "future-long")
-        let row = app.staticTexts["Future item 12"]
+        let row = app.staticTexts["Future item 1"]    // oldest-parked → rendered on top (Future is oldest-first)
         XCTAssertTrue(row.waitForExistence(timeout: 3))
-        // MODEST pull: ~80pt of finger travel — comfortably past the ~59pt open
+        // MODEST pull: 80pt of finger travel — comfortably past the ~59pt open
         // threshold, but NOT past it if translation is measured against the row
         // that moves with the finger (that feedback halves the effective travel:
         // the row lagged the finger and sprang back — the "bounce, works on the
         // second pull" report). Slight thumb-arc diagonal for realism.
-        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.40))
-        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.64, dy: 0.60))
+        // In points from the right edge, where a thumb starts: the row's own frame is only
+        // its text, which shrinks as the list grows, so a share of it is no fixed distance.
+        let screen = app.windows.firstMatch
+        let start = screen.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: screen.frame.width - 64, dy: row.frame.midY - 10))
+        let end = start.withOffset(CGVector(dx: -80, dy: 20))
         start.press(forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
         sleep(1)
         let plus = app.buttons["swipe-plus"].firstMatch
         XCTAssertTrue(plus.exists && plus.isHittable,
             "One slow pull must reveal a tappable tray (first-swipe bounce regression)")
+        // The button is there behind a closed row too. Only an open tray lets the tap through.
+        plus.tap()
+        XCTAssertTrue(app.staticTexts["Sent to today!"].waitForExistence(timeout: 2),
+            "The tray must still be open after one slow pull (first-swipe bounce regression)")
     }
 
     /// R2-5: the Future list must scroll when it is longer than the panel.
