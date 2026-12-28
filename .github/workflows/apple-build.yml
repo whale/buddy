@@ -1,5 +1,5 @@
-# Builds Buddy for iPhone on GitHub's Mac and runs its unit tests, so nobody's own Mac is needed
-# to check a change, and puts pictures of the app on the pull request (.github/screenshots.sh).
+# Builds Buddy for iPhone on GitHub's Mac, runs its unit tests and its gesture tests, so nobody's own
+# Mac is needed to check a change, and puts pictures of the app on the pull request (.github/screenshots.sh).
 # Nothing is signed and nothing ships: that is testflight.yml, started by hand.
 # The Mac app has its own workflow (release-mac.yml).
 name: iPhone build
@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: ios
@@ -62,6 +62,33 @@ jobs:
           name: pictures
           path: pictures
           retention-days: 1
+      # Real taps, swipes and typing (ios/Buddy/UITests), in the app that is already built and on the
+      # simulator that is already on. Last, so a gesture that fails doesn't cost the pictures.
+      - name: Gesture tests
+        id: gestures
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          # A fresh copy: the unit tests run inside the app, and what they leave behind (such as the
+          # "moved to Future" card) would be on the screen here too.
+          xcrun simctl uninstall "$SIMULATOR" fyi.whale.buddy || true
+          xcrun simctl ui "$SIMULATOR" appearance light
+          # No "Speed up your typing" lesson over the keyboard.
+          xcrun simctl spawn "$SIMULATOR" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -int 1
+          xcodebuild test-without-building -project Buddy.xcodeproj -scheme Buddy -only-testing:BuddyUITests \
+            -destination "id=$SIMULATOR" -derivedDataPath build -resultBundlePath gestures.xcresult \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+            CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
+      # Xcode films every gesture test and keeps the film of one that fails.
+      - name: Film of the gestures that failed
+        if: failure() && steps.gestures.outcome == 'failure'
+        run: xcrun xcresulttool export attachments --path gestures.xcresult --output-path failed-gestures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && steps.gestures.outcome == 'failure'
+        with:
+          name: failed-gestures
+          path: ios/failed-gestures
+          retention-days: 7
 
   # Puts the pictures on the pull request. A separate machine, so nothing that builds or runs the
   # app ever holds a key that can write.

@@ -18,7 +18,7 @@ Buddy is a calm macOS menu-bar focus app (plus iOS app and sync backend, by Whal
 
 ```
 pnpm install
-~/.claude/scripts/with-keys pnpm dev     # tauri dev
+~/.claude/scripts/with-keys pnpm dev     # opens the Mac app: only when Whale asks for it on their Mac
 pnpm ui:smoke
 pnpm test:flows   # Whale's real flows (docs/flows.md) — run before every PR, look at every shot in .screenshots/flows/
 ```
@@ -81,7 +81,7 @@ transitions on `.sheet`/`.sheet.closing` only.
 bottom** (automated gates → per-platform interactive pass → sync → announce).
 
 A change that "looks cosmetic" can break shared plumbing three steps away
-(rendering, attributes, focus, colours). Before **every** `pnpm tauri build`:
+(rendering, attributes, focus, colours). Before **every** release, which GitHub's Mac builds:
 
 1. **Functional smoke test.** Serve `dist/` and run in the console:
    ```js
@@ -156,12 +156,12 @@ about it is not verification (that's how "Future scrolls now" shipped broken).
 
 - **Mac web:** serve `dist/` + Playwright — screenshots per state, computed-style
   reads, and transition sampling (poll `getComputedStyle().transform` mid-flight).
-- **Mac native:** `pnpm tauri dev` + `screencapture` / screen recording.
-- **iOS, from a cloud chat:** the pictures GitHub's Mac puts on the pull request.
-- **iOS, on a Mac:** a BOOTED simulator, always: build, install, launch (`xcrun simctl`),
-  seed deterministic state with the DEBUG `-uiFixture` harness, drive real
-  gestures (XCUITest), and capture evidence —
-  `xcrun simctl io booted screenshot` / `recordVideo`.
+- **iOS:** GitHub's Mac, on every pull request that changes the iPhone app (`.github/workflows/apple-build.yml`).
+  It puts pictures on the pull request and does the gestures in `ios/Buddy/UITests` on a simulator: tap to edit,
+  typing, scrolling, swiping. A gesture that fails leaves its film in the run's `failed-gestures` file. Something
+  neither shows: add a picture (`-uiFixture` for a known state) or a gesture test there.
+- **Mac native:** the window itself can't be looked at from a chat yet. Say so instead of building it on
+  Whale's Mac (Whale, 2026-12-27: Mac and iPhone work happens on GitHub's Macs, never on a Mac at home).
 - **Motion/gesture bugs need video or frame sampling**, not a single still.
 - Save all captures to the session scratchpad; report what was observed vs.
   what remains unverified. "The code should do X" is a hypothesis, not a result.
