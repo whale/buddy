@@ -67,17 +67,14 @@ jobs:
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
 
   # Runs the chosen branch's code, so it never gets a key. Buddy Cloud's two values aren't keys to keep:
-  # every copy of Buddy has them inside. macos-latest, because this public repository waits in vain for
-  # macos-26: the same machine by another name. When that one moves on, DEVELOPER_DIR stops the job, so
-  # Buddy never changes to another Xcode unnoticed. From April 2027 Apple takes nothing older than 27
-  # (docs/TESTFLIGHT.md).
+  # every copy of Buddy has them inside. Xcode 26, because GitHub had no Mac with Xcode 27 to spare for
+  # this repository. From April 2027 Apple takes nothing older than 27 (docs/TESTFLIGHT.md).
   build:
     needs: check
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 25
     env:
       BUILD: ${{ needs.check.outputs.build }}
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       # The version to send: always a commit on a branch of this repository.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,11 +102,10 @@ jobs:
   # A fresh machine with only this workflow's own scripts and the finished app.
   sign:
     needs: [check, build]
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 15
     env:
       BUILD: ${{ needs.check.outputs.build }}
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     outputs:
       version: ${{ steps.inspect.outputs.version }}
     steps:

@@ -1,6 +1,6 @@
 # Sending Buddy for iPhone to TestFlight
 
-`.github/workflows/testflight.yml` builds the app on GitHub's Mac, signs it, sends it to TestFlight and waits until Apple shows it there. **It hasn't sent a version of Buddy yet.** Take this sentence out once it has. The same job has sent another app of Whale's, so the way itself works.
+`.github/workflows/testflight.yml` builds the app on GitHub's Mac, signs it, sends it to TestFlight and waits until Apple shows it there. First version sent this way: 2026-12-27.
 
 ## Send a version
 A chat does this when Whale asks. Whale runs nothing and needs no Mac:
@@ -30,8 +30,7 @@ The Mac only because the Apple key is there: nothing is built on it.
 | It says | What helps |
 |---|---|
 | nothing, and every job was skipped | it was started from another branch than `main`: start it with `--ref main` |
-| nothing, and a job ends after 15 minutes with "not acquired by Runner" | GitHub had no Mac free: start it again later |
-| Xcode 26.6 isn't there (`DEVELOPER_DIR`) | GitHub's `macos-latest` moved on: see "Xcode 26 builds it" below |
+| nothing, and a job ends after 15 minutes with "not acquired by Runner" | GitHub had no Mac free. Don't wait for one: `scripts/get-a-mac.sh` in whale/roundhouse asks again every half minute |
 | secrets are missing, or there is no profile | run the setup again |
 | the app couldn't be signed, and the lines above name the certificate or a profile | run the setup again: they may have ended, or the app has a new ability the profile doesn't know |
 | it isn't allowed to do everything any more now that it's signed | the profile lacks an ability the app has: turn it on for the bundle ID at Apple, then run the setup again |
@@ -44,8 +43,7 @@ The Mac only because the Apple key is there: nothing is built on it.
 - **It can send only this app:** `fyi.whale.buddy`. Anything else stops before it's signed.
 - **The key and the certificate are only on machines that never run the branch's own code.** Anyone who can push to this repository can still change the workflow on their branch and reach them, so give nobody else write access. That the workflow runs only from `main` stops accidents, not them.
 - **Cost:** nothing. GitHub's Macs are free for public repositories.
-- **Xcode 26 builds it, until April 2027.** [From then on Apple takes only Xcode 27 or later](https://developer.apple.com/app-store/submitting/). Before that month, change `runs-on` and `DEVELOPER_DIR` in the workflow, both twice, to a Mac with Xcode 27, and look at Buddy on an iPhone and an iPad first: apps built with 27 have to [cope with changing window sizes](https://developer.apple.com/documentation/technotes/tn3192-migrating-your-app-from-the-deprecated-uirequiresfullscreen-key).
-- **Which Mac:** `macos-latest`. On 2026-12-27 this public repository waited seven times for `macos-26` and got none, while `macos-latest`, the same machine and the same Xcode, came in 2 seconds. GitHub is [short of Macs](https://github.com/orgs/community/discussions/211885) until early 2027. If this one stops coming too, `macos-26-intel` came just as fast that day and is free as well.
+- **Xcode 26 builds it, until April 2027.** [From then on Apple takes only Xcode 27 or later](https://developer.apple.com/app-store/submitting/). GitHub has Macs with that (`xcode-27`), for public repositories too, but on 2026-12-27 jobs here waited up to 15 minutes for one and got none. `macos-26` was scarce that day too, but did come. No kind of Mac comes sooner than another: 48 jobs here got one right away, after 5 or 10 minutes, or never. Before April, change both `macos-26` lines in the workflow to `xcode-27`, and look at Buddy on an iPhone and an iPad first: apps built with 27 have to [cope with changing window sizes](https://developer.apple.com/documentation/technotes/tn3192-migrating-your-app-from-the-deprecated-uirequiresfullscreen-key).
 - **`cloud`**, the other choice for signing, is only for when the certificate can't be used. It needs an Apple key with Admin access.
 - **Buddy Cloud goes in while it's built**, from the secrets `BUDDY_CLOUD_URL` and `BUDDY_CLOUD_ANON_KEY` that the Mac app uses too. Without them it stops, because sync would stop on the iPhone. They aren't keys to keep: every copy of Buddy has them inside.
 - **This repository is public**, so for a day anyone with a GitHub account can download the built app from the run. It has no key inside, and an iPhone doesn't install it from there.
