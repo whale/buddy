@@ -86,3 +86,58 @@ enum RowFit {
         return Result(font: floor, vpad: padMin, scroll: true)   // last resort
     }
 }
+
+// MARK: - Sharing the height (the Mac's `flex: 1 1 0`)
+extension RowFit {
+    /// Rows that grow (active tasks, Add) share what the others leave, equally. One whose own text needs
+    /// more than its share keeps what it needs, and the rest share again. When even that doesn't fit,
+    /// every row keeps its own height and the list is taller than `height`: it scrolls.
+    static func rowHeights(natural: [CGFloat], grows: [Bool], height: CGFloat) -> [CGFloat] {
+        var heights = natural
+        var sharing = natural.indices.filter { grows[$0] }
+        while !sharing.isEmpty {
+            let taken: CGFloat = natural.indices.filter { !sharing.contains($0) }.reduce(0) { $0 + natural[$1] }
+            let share = (height - taken) / CGFloat(sharing.count)
+            let fitting = sharing.filter { natural[$0] <= share }
+            if fitting.count == sharing.count {
+                for i in sharing { heights[i] = share }
+                break
+            }
+            sharing = fitting
+        }
+        return heights
+    }
+}
+
+/// Today's rows, top to bottom, at least `height` tall. A VStack can't do this: it offers every growing
+/// row the same height, and a Text that is offered too little cuts its last lines off instead of asking
+/// for more (the last task was cut off, 2026-12-28).
+struct RowColumn: Layout {
+    let height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        return CGSize(width: width, height: heights(subviews, width: width).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for (row, h) in zip(subviews, heights(subviews, width: bounds.width)) {
+            row.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+                      proposal: ProposedViewSize(width: bounds.width, height: h))
+            y += h
+        }
+    }
+
+    private func heights(_ rows: Subviews, width: CGFloat) -> [CGFloat] {
+        RowFit.rowHeights(natural: rows.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height },
+                          grows: rows.map { $0[GrowsKey.self] }, height: height)
+    }
+
+    fileprivate struct GrowsKey: LayoutValueKey { static let defaultValue = false }
+}
+
+extension View {
+    /// In a RowColumn: this row shares the height that is left.
+    func growsInColumn(_ grows: Bool = true) -> some View { layoutValue(key: RowColumn.GrowsKey.self, value: grows) }
+}

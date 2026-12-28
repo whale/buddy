@@ -33,8 +33,21 @@ struct TodayView: View {
     // made the fit font flash), so instead the whole column LIFTS just enough to keep
     // the edited row visible above the keyboard, then settles back on commit.
     @State private var keyboardTop: CGFloat = .infinity   // keyboard frame top, screen coords
-    @State private var editorMaxY: CGFloat = 0            // edited row's bottom, screen coords
+    @State private var editorBottom: CGFloat = 0          // edited row's bottom, within the rows (scrolling doesn't change it)
     @State private var keyboardLift: CGFloat = 0          // current upward offset of the column
+    @State private var places = Places()                  // what the lift is worked out from
+    // Sizes, and one place outside the lift. Never the card's own place on screen: read while the lift
+    // moves it, that gave the lift a new value, which moved it again, without end (2026-12-28).
+    private final class Places {                          // a class: scrolling updates it without a redraw
+        var columnBottom: CGFloat = 0                     // the column's bottom without the lift, screen coords
+        var barHeight: CGFloat = 0
+        var cardHeight: CGFloat = 0                       // the list card
+        var rowsTop: CGFloat = 0                          // the first row's top, within the card (moves with scrolling)
+        var cursorAtEnd = true                            // typing at the end of the text, not in the middle
+    }
+    private var cardBottom: CGFloat { places.columnBottom - places.barHeight - Self.gap }   // without the lift, screen coords
+    private static let gap: CGFloat = 8                   // between the cards
+    private static let cardSpace = "today-card", rowsSpace = "today-rows"
 
     // Adaptive row fitting (see RowFit) — recomputed when the list or its size changes.
     @State private var fit = RowFit.Result(font: 24, vpad: 16, scroll: false)
@@ -94,7 +107,7 @@ struct TodayView: View {
                 .ignoresSafeArea()
                 .animation((showHistory || showSettings) ? nil : .easeInOut(duration: 0.2), value: activeCount)   // background tint only
 
-            VStack(spacing: 8) {          // gap-2 between the cards
+            VStack(spacing: Self.gap) {   // gap-2 between the cards
                 updateCard                // "Buddy x.y.z is ready" → TestFlight (mirror of the Mac banner)
                 syncNoticeCard            // "N tasks moved to Future on sync" (synced, dismissible)
                 headerCard                // date only
@@ -130,16 +143,27 @@ struct TodayView: View {
                     .opacity(editingId == nil ? 1 : 0)
                     .animation(.easeOut(duration: 0.15), value: editingId == nil)   // its own small fade, nothing else rides along
                     .allowsHitTesting(editingId == nil)
+                    .background(GeometryReader { g in
+                        Color.clear
+                            .onAppear { places.barHeight = g.size.height }
+                            .onChange(of: g.size.height) { _, v in places.barHeight = v; updateKeyboardLift() }
+                    })
             }
             .allowsHitTesting(explainedTaskLimit == nil)
             .accessibilityHidden(explainedTaskLimit != nil)
             .padding(.horizontal, 8)     // even side gutter
             .padding(.top, 8)            // small gutter below the status-bar safe area (no more)
             .offset(y: -keyboardLift)    // lift the column so the edited row clears the keyboard
-            .ignoresSafeArea(.container, edges: .bottom)   // bottom bar runs off the bottom edge
-            // The keyboard must NOT shrink the layout: a rising keyboard changed geo.size,
-            // retriggered recomputeFit mid-add and made the whole list's font flash.
-            .ignoresSafeArea(.keyboard, edges: .bottom)
+            .background(GeometryReader { g in   // an offset doesn't change the frame: this is the place without the lift
+                Color.clear
+                    .onAppear { places.columnBottom = g.frame(in: .global).maxY }
+                    .onChange(of: g.frame(in: .global).maxY) { _, v in places.columnBottom = v; updateKeyboardLift() }
+            })
+            // The bottom bar runs off the bottom edge, and the keyboard must NOT shrink the layout: a
+            // rising keyboard changed geo.size, retriggered recomputeFit mid-add and made the whole
+            // list's font flash. ONE modifier for both: as two (.container, then .keyboard) the column
+            // still lost the home bar's 34pt while the keyboard was up, and every row moved up.
+            .ignoresSafeArea(.all, edges: .bottom)
             // NO whole-column animation on activeCount: it crossfaded EVERY descendant
             // (header text went blank, rows flickered) exactly while the add row was
             // inserting + the keyboard was rising — the "shaky add" (field report
@@ -150,7 +174,7 @@ struct TodayView: View {
                     updateKeyboardLift()
                 }
             }
-            .onChange(of: editorMaxY) { _, _ in updateKeyboardLift() }
+            .onChange(of: editorBottom) { _, _ in updateKeyboardLift() }
             .onChange(of: editingId) { _, _ in updateKeyboardLift() }
 
             // ALWAYS mounted (never behind an `if`) — trigger-driven so a real completion's async
@@ -245,16 +269,18 @@ struct TodayView: View {
         .move(edge: .bottom)
     }
 
-    // Fixed-point keyboard avoidance: compute the lift from the row's UNSHIFTED
-    // position (observed frame + current lift) so the observer feeding on the
-    // shifted frame can't oscillate.
+    // Keyboard avoidance: from where the row is WITHOUT the lift (see Places), so the lift can't feed on
+    // itself. Scrolling the list while typing doesn't change it. Never more than the card needs: what is
+    // below the card's edge has to be scrolled to (see listCard).
     private func updateKeyboardLift() {
         let target: CGFloat
-        if editingId == nil || keyboardTop == .infinity || editorMaxY == 0 {
+        if editingId == nil || keyboardTop == .infinity {
             target = 0
+        } else if editorBottom == 0 {
+            return                                        // the editor isn't on screen yet
         } else {
-            let unshifted = editorMaxY + keyboardLift
-            target = max(0, unshifted + 12 - keyboardTop)
+            let below = max(0, places.cardHeight - places.rowsTop - editorBottom)   // what is under the row, in the card
+            target = max(0, cardBottom - below + 12 - keyboardTop)
         }
         guard abs(target - keyboardLift) > 0.5 else { return }
         withAnimation(.easeOut(duration: 0.25)) { keyboardLift = target }
@@ -460,6 +486,7 @@ struct TodayView: View {
         case task(BuddyTask)
         case boss
         var id: String { switch self { case .task(let t): return t.id; case .boss: return "boss-row" } }
+        var grows: Bool { if case .task(let t) = self { return !t.isDone } else { return false } }   // active rows share the height
     }
     private var listRows: [ListRow] {
         var rows = store.listDoneTasks.map { ListRow.task($0) }   // visible done (cleared hidden), first
@@ -503,31 +530,52 @@ struct TodayView: View {
             // the Boss Mode row (at 5+ done), then active rows. Modeled as one typed list so the
             // between-row dividers stay a simple `i > 0` check.
             let rows = listRows
-            // The list content. Rows flex-fill to share the column height equally when there's
-            // room; when the fit falls to its floor and still overflows, we scroll instead of clip.
-            let content = VStack(spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                    if i > 0 { rowDivider }
-                    Group {
-                        switch row {
-                        case .task(let task):
-                            if task.isDone { doneRowView(task: task) } else { activeRowView(task: task) }
-                        case .boss:
-                            bossRow
+            // How much of the card the keyboard covers (and the lift's 12pt of air): that much room
+            // under the last row, so every task can be scrolled clear of it, read and tapped while
+            // another one is being typed in.
+            let covered: CGFloat = editingId == nil || !keyboardTop.isFinite ? 0
+                : max(0, cardBottom + 12 - keyboardLift - keyboardTop)
+            // The rows share the card's height (RowColumn). Only when they need more than that is
+            // there anything to scroll. One view tree for both: switching mid-edit drops the focus.
+            ScrollViewReader { list in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        RowColumn(height: geo.size.height) {
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                                if i > 0 { rowDivider }
+                                Group {
+                                    switch row {
+                                    case .task(let task):
+                                        if task.isDone { doneRowView(task: task) } else { activeRowView(task: task) }
+                                    case .boss:
+                                        bossRow
+                                    }
+                                }
+                                .id("row-\(row.id)")   // for scrollTo: the row without its divider
+                                .transition(.opacity)
+                                .growsInColumn(row.grows)
+                            }
+                            if !store.atHardCap {
+                                if !rows.isEmpty { rowDivider }
+                                addRow.growsInColumn()
+                            }
                         }
+                        .coordinateSpace(name: Self.rowsSpace)
+                        .background(GeometryReader { g in
+                            Color.clear
+                                .onAppear { places.rowsTop = g.frame(in: .named(Self.cardSpace)).minY }
+                                .onChange(of: g.frame(in: .named(Self.cardSpace)).minY) { _, v in places.rowsTop = v }
+                        })
+                        Color.clear.frame(height: covered)
                     }
-                    .transition(.opacity)
                 }
-                if !store.atHardCap {
-                    if !rows.isEmpty { rowDivider }
-                    addRow
-                }
-            }
-            Group {
-                if fit.scroll {
-                    ScrollView { content.frame(maxWidth: .infinity, alignment: .top) }
-                } else {
-                    content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.never)
+                .coordinateSpace(name: Self.cardSpace)
+                // Typing can make the rows taller than the card: keep the end of the text in view.
+                .onChange(of: editorBottom) { _, bottom in
+                    guard let editingId, places.cursorAtEnd, places.rowsTop + bottom > geo.size.height + 0.5 else { return }
+                    list.scrollTo("row-\(editingId)", anchor: .bottom)
                 }
             }
             // No blanket .animation(value: items): it re-animated EVERY subtree change
@@ -535,9 +583,13 @@ struct TodayView: View {
             // adopts and the add path, where it stacked on the keyboard + lift and
             // read as shaking. Motion comes ONLY from the mutation sites' explicit
             // withAnimation, so each interaction has exactly one driver.
-            .onAppear { recomputeFit(geo.size) }
+            .onAppear { places.cardHeight = geo.size.height; recomputeFit(geo.size) }
             .onChange(of: store.today.items) { _, _ in recomputeFit(geo.size) }
-            .onChange(of: geo.size) { _, _ in recomputeFit(geo.size) }
+            .onChange(of: geo.size) { _, size in
+                places.cardHeight = size.height
+                recomputeFit(size)
+                updateKeyboardLift()     // a card above the list came or went
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .buddyCard(fill: theme.cardBackground, shadow: theme.level != .lvl2)
@@ -564,32 +616,35 @@ struct TodayView: View {
     // MARK: - Active row — tap the text to edit (Mac idiom); swipe for Complete / Sleep / Delete.
     @ViewBuilder
     private func activeRowView(task: BuddyTask) -> some View {
-        // Flex-fill rows to share the column when there's room; natural height when scrolling.
-        let fillH: CGFloat? = fit.scroll ? nil : .infinity
         if editingId == task.id {
             // Ghost-sizing swap: an INVISIBLE Text with the display row's exact
             // modifiers does the layout, and the UITextView is overlaid onto its
             // bounds — the swap cannot move the text by construction (R2-1: a
             // UITextView's own line box is ~2pt taller than SwiftUI Text, which
-            // made the row jump on every metric-matching attempt).
+            // made the row jump on every metric-matching attempt). Those 2pt are
+            // below the letters, so the tops line up.
             Text(editText.isEmpty ? " " : editText)
                 .font(.geist(fit.font, .medium)).tracking(-0.48).lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)   // the editor gets the row's width, so it wraps like the text did
                 .opacity(0)
-                .overlay(
+                .overlay(alignment: .topLeading) {
                     InlineTaskEditor(
-                        text: $editText,
+                        text: editorText(for: task.id),
                         fontSize: fit.font,
                         textColor: UIColor(theme.escalationText),
                         accessibilityIdentifier: "task-editor-\(task.id)",
+                        wrapsToProposedWidth: true,
+                        cursorAtEnd: { places.cursorAtEnd = $0 },
                         onCommit: { commitEdit(id: task.id) }
                     )
-                )
-                .frame(maxWidth: .infinity, maxHeight: fillH, alignment: .leading)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .padding(.horizontal, 32).padding(.vertical, fit.vpad)
                 .background(GeometryReader { g in
                     Color.clear
-                        .onAppear { editorMaxY = g.frame(in: .global).maxY }
-                        .onChange(of: g.frame(in: .global).maxY) { _, v in editorMaxY = v }
+                        .onAppear { editorBottom = g.frame(in: .named(Self.rowsSpace)).maxY }
+                        .onChange(of: g.frame(in: .named(Self.rowsSpace)).maxY) { _, v in editorBottom = v }
                 })
         } else {
             SwipeableRow(
@@ -604,10 +659,11 @@ struct TodayView: View {
                 Text(task.text.isEmpty ? "Untitled" : task.text)
                     .font(.geist(fit.font, .medium)).tracking(-0.48).lineSpacing(2)
                     .foregroundStyle(task.text.isEmpty ? theme.inkDim : theme.escalationText)
-                    .frame(maxWidth: .infinity, maxHeight: fillH, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)   // every line, always (never cut off)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .padding(.horizontal, 32).padding(.vertical, fit.vpad)
             }
-            .frame(maxWidth: .infinity, maxHeight: fillH)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             // Track the row's frame so the quiet pop can rise from where the ✓ was.
             .background(GeometryReader { g in
                 Color.clear
@@ -662,7 +718,7 @@ struct TodayView: View {
         .padding(.horizontal, 32)
         .padding(.top, fit.vpad)
         .padding(.bottom, fit.vpad + RowFit.addBottomExtra)
-        .frame(maxWidth: .infinity, maxHeight: fit.scroll ? nil : .infinity, alignment: .leading)   // flex like the active rows
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)   // grows like the active rows
         .contentShape(Rectangle())
         .onTapGesture { addTask() }
     }
@@ -686,7 +742,19 @@ struct TodayView: View {
         }
     }
 
+    /// What the open editor writes. An editor that goes away reports its text once more, and that must
+    /// never land in the task that is opened next.
+    private func editorText(for id: String) -> Binding<String> {
+        Binding(get: { editText }, set: { if editingId == id { editText = $0 } })
+    }
+
+    /// Going from one task straight to the next keeps what was typed (Mac parity, flow F04).
+    private func commitOpenEdit(sweep: Bool = true) {
+        if let current = editingId { commitEdit(id: current, sweep: sweep) }
+    }
+
     private func addTask() {
+        commitOpenEdit()
         // Calm add: the list re-lays-out INSTANTLY (rows snap to their new share,
         // like the Mac render), and only the new row fades in via its .transition.
         // The keyboard + scoped lift are then the only things in motion.
@@ -701,18 +769,21 @@ struct TodayView: View {
     }
 
     private func startEdit(task: BuddyTask) {
+        commitOpenEdit(sweep: false)    // the tapped row may be an untitled one: it must still be there
         editText = task.text            // keep the existing text (don't blank the row)
         editingId = task.id
         store.isEditing = true          // sync adopt() defers while a row edit is in flight
     }
 
-    private func commitEdit(id: String) {
+    private func commitEdit(id: String, sweep: Bool = true) {
         guard editingId == id else { return }
         let text = editText
         editingId = nil
+        editorBottom = 0
+        places.cursorAtEnd = true
         store.isEditing = false         // edit committed — the next sync pass may adopt again
         store.commitEdit(id: id, text: text)
-        store.sweepStrandedBlanks()     // and clear any earlier untitled row still holding a slot
+        if sweep { store.sweepStrandedBlanks() }   // and clear any earlier untitled row still holding a slot
     }
 
     // MARK: - Date + weather helpers
@@ -740,6 +811,7 @@ struct InlineTaskEditor: UIViewRepresentable {
     let textColor: UIColor
     let accessibilityIdentifier: String
     var wrapsToProposedWidth = false   // opt-in (Future rows): wrap at the offered width instead of one long line
+    var cursorAtEnd: (Bool) -> Void = { _ in }   // on every change, before `text` is set
     let onCommit: () -> Void
 
     // Without this a non-scrolling UITextView reports its one-line natural width, so long
@@ -770,10 +842,11 @@ struct InlineTaskEditor: UIViewRepresentable {
         context.coordinator.parent = self
         view.accessibilityIdentifier = accessibilityIdentifier
         // Match the Text row's metrics EXACTLY (font + kern −0.48 + lineSpacing 2),
-        // so the editor swap is pixel-stable (R2-1).
+        // so the editor swap is pixel-stable (R2-1). A UITextView also puts the font's own
+        // leading (2.4pt at 24pt) under each line, which Text doesn't: it counts toward the 2.
         let font = UIFont(name: "Geist-Medium", size: fontSize) ?? .systemFont(ofSize: fontSize, weight: .medium)
         let para = NSMutableParagraphStyle()
-        para.lineSpacing = 2
+        para.lineSpacing = max(0, 2 - font.leading)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font, .foregroundColor: textColor, .kern: -0.48, .paragraphStyle: para,
         ]
@@ -805,6 +878,7 @@ struct InlineTaskEditor: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
+            parent.cursorAtEnd(textView.selectedRange.upperBound >= textView.text.utf16.count)
             parent.text = textView.text
         }
 
