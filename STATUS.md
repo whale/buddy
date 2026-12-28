@@ -9,7 +9,7 @@ _Last updated: 2026-12-27 (time zone fix approved by Whale for the next Mac rele
 2. Make the version bump also update `src-tauri/Cargo.lock`. Today the auto bump leaves main's lock one version behind, so every cargo build dirties the file.
 3. Fix iOS writing some deletion timestamps 1000x too large (milliseconds written into the seconds map). Harmless for now; needs an iOS build, so ship it with the next one.
 4. When the next iOS build goes out to friends (only `pnpm ios:beta` announces one), check the iPhone "Update ready" card shows up and its "Update" button opens TestFlight. Build 52 (v0.4.44) has the card but can't announce itself; the next build is the first it can announce.
-5. iPhone, Today: the last task is no longer cut off, and typing in a long task wraps it (pull request 193). It reaches the iPhone with the next TestFlight send (item 0). The morning planner on the iPhone shares its height the old way (`MorningView.swift`), which could cut a long task the same way; it is switched off there.
+5. iPhone, Today: the last task is no longer cut off, typing in a long task wraps it, and tapping a task no longer moves the list up (pull request 193). It reaches the iPhone with the next TestFlight send (item 0). The morning planner on the iPhone shares its height the old way (`MorningView.swift`), which could cut a long task the same way; it is switched off there.
 
 ### Earlier Next items (from before the 2026-12-19 wrap, kept as written; 00 and 0 are done, see the Log)
 

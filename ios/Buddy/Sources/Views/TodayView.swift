@@ -38,9 +38,10 @@ struct TodayView: View {
     @State private var places = Places()                  // where things are on screen, for the two above
     private final class Places {                          // a class: scrolling updates it without a redraw
         var columnTop: CGFloat = 0                        // the column's top without the lift, screen coords
-        var rowsTop: CGFloat = 0                          // the first row's top, within the column (moves with scrolling)
+        var card = CGRect.zero                            // the list card, within the column
+        var rowsTop: CGFloat = 0                          // the first row's top, within the card (moves with scrolling)
     }
-    private static let columnSpace = "today-column", rowsSpace = "today-rows"
+    private static let columnSpace = "today-column", cardSpace = "today-card", rowsSpace = "today-rows"
 
     // Adaptive row fitting (see RowFit) — recomputed when the list or its size changes.
     @State private var fit = RowFit.Result(font: 24, vpad: 16, scroll: false)
@@ -148,10 +149,11 @@ struct TodayView: View {
                     .onAppear { places.columnTop = g.frame(in: .global).minY }
                     .onChange(of: g.frame(in: .global).minY) { _, v in places.columnTop = v }
             })
-            .ignoresSafeArea(.container, edges: .bottom)   // bottom bar runs off the bottom edge
-            // The keyboard must NOT shrink the layout: a rising keyboard changed geo.size,
-            // retriggered recomputeFit mid-add and made the whole list's font flash.
-            .ignoresSafeArea(.keyboard, edges: .bottom)
+            // The bottom bar runs off the bottom edge, and the keyboard must NOT shrink the layout: a
+            // rising keyboard changed geo.size, retriggered recomputeFit mid-add and made the whole
+            // list's font flash. ONE modifier for both: as two (.container, then .keyboard) the column
+            // still lost the home bar's 34pt while the keyboard was up, and every row moved up.
+            .ignoresSafeArea(.all, edges: .bottom)
             // NO whole-column animation on activeCount: it crossfaded EVERY descendant
             // (header text went blank, rows flickered) exactly while the add row was
             // inserting + the keyboard was rising — the "shaky add" (field report
@@ -258,13 +260,17 @@ struct TodayView: View {
     }
 
     // Keyboard avoidance: from where the row is WITHOUT the lift, so the lift can't feed on itself.
-    // Scrolling the list while typing doesn't change it either.
+    // Scrolling the list while typing doesn't change it either. Never more than the card needs: what
+    // is below the card's edge has to be scrolled to (see listCard).
     private func updateKeyboardLift() {
         let target: CGFloat
-        if editingId == nil || keyboardTop == .infinity || editorBottom == 0 {
+        if editingId == nil || keyboardTop == .infinity {
             target = 0
+        } else if editorBottom == 0 {
+            return                                        // the editor isn't on screen yet
         } else {
-            target = max(0, places.columnTop + places.rowsTop + editorBottom + 12 - keyboardTop)
+            let row = places.card.minY + places.rowsTop + editorBottom
+            target = max(0, places.columnTop + min(row, places.card.maxY) + 12 - keyboardTop)
         }
         guard abs(target - keyboardLift) > 0.5 else { return }
         withAnimation(.easeOut(duration: 0.25)) { keyboardLift = target }
@@ -516,42 +522,54 @@ struct TodayView: View {
             let rows = listRows
             // How much of the card the keyboard covers: that much room under the last row, so every
             // task can be scrolled clear of it, read and tapped while another one is being typed in.
+            let card = geo.frame(in: .named(Self.columnSpace))
             let covered: CGFloat = editingId == nil || !keyboardTop.isFinite ? 0
-                : max(0, places.columnTop + geo.frame(in: .named(Self.columnSpace)).maxY - keyboardLift - keyboardTop)
+                : max(0, places.columnTop + card.maxY - keyboardLift - keyboardTop)
             // The rows share the card's height (RowColumn). Only when they need more than that is
             // there anything to scroll. One view tree for both: switching mid-edit drops the focus.
-            ScrollView {
-                VStack(spacing: 0) {
-                    RowColumn(height: geo.size.height) {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
-                            if i > 0 { rowDivider }
-                            Group {
-                                switch row {
-                                case .task(let task):
-                                    if task.isDone { doneRowView(task: task) } else { activeRowView(task: task) }
-                                case .boss:
-                                    bossRow
+            ScrollViewReader { list in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        RowColumn(height: geo.size.height) {
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
+                                if i > 0 { rowDivider }
+                                Group {
+                                    switch row {
+                                    case .task(let task):
+                                        if task.isDone { doneRowView(task: task) } else { activeRowView(task: task) }
+                                    case .boss:
+                                        bossRow
+                                    }
                                 }
+                                .id("row-\(row.id)")   // for scrollTo: the row without its divider
+                                .transition(.opacity)
+                                .growsInColumn(row.grows)
                             }
-                            .transition(.opacity)
-                            .growsInColumn(row.grows)
+                            if !store.atHardCap {
+                                if !rows.isEmpty { rowDivider }
+                                addRow.growsInColumn()
+                            }
                         }
-                        if !store.atHardCap {
-                            if !rows.isEmpty { rowDivider }
-                            addRow.growsInColumn()
-                        }
+                        .coordinateSpace(name: Self.rowsSpace)
+                        .background(GeometryReader { g in
+                            Color.clear
+                                .onAppear { places.rowsTop = g.frame(in: .named(Self.cardSpace)).minY }
+                                .onChange(of: g.frame(in: .named(Self.cardSpace)).minY) { _, v in places.rowsTop = v }
+                        })
+                        Color.clear.frame(height: covered)
                     }
-                    .coordinateSpace(name: Self.rowsSpace)
-                    .background(GeometryReader { g in
-                        Color.clear
-                            .onAppear { places.rowsTop = g.frame(in: .named(Self.columnSpace)).minY }
-                            .onChange(of: g.frame(in: .named(Self.columnSpace)).minY) { _, v in places.rowsTop = v }
-                    })
-                    Color.clear.frame(height: covered)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.never)
+                .coordinateSpace(name: Self.cardSpace)
+                // Typing can make the rows taller than the card: keep the end of the text in view.
+                .onChange(of: editorBottom) { _, bottom in
+                    guard let editingId, places.rowsTop + bottom > card.height + 0.5 else { return }
+                    list.scrollTo("row-\(editingId)", anchor: .bottom)
                 }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.never)
+            .onAppear { places.card = card }
+            .onChange(of: card) { _, v in places.card = v; updateKeyboardLift() }
             // No blanket .animation(value: items): it re-animated EVERY subtree change
             // (row heights, text reflow, colors) on every mutation — including sync
             // adopts and the add path, where it stacked on the keyboard + lift and
@@ -747,6 +765,7 @@ struct TodayView: View {
         guard editingId == id else { return }
         let text = editText
         editingId = nil
+        editorBottom = 0
         store.isEditing = false         // edit committed — the next sync pass may adopt again
         store.commitEdit(id: id, text: text)
         store.sweepStrandedBlanks()     // and clear any earlier untitled row still holding a slot

@@ -104,6 +104,29 @@ final class BuddyLastTaskUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Water the plants today"].isHittable, "The list is back where it was")
     }
 
+    /// Typing makes the last task longer than the card has room for: its end stays in view.
+    func testTypingALongLastTaskKeepsItsEndInView() {
+        let app = launch("last-task")
+        XCTAssertTrue(app.staticTexts[last].waitForExistence(timeout: 5))
+        app.staticTexts[last].tap()
+        let editor = app.textViews["task-editor-lt-last"].firstMatch
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 3) && keyboard.waitForExistence(timeout: 3))
+        let before = editor.frame.height
+        let more = " and bring it to the neighbours before the shop closes, then ask them for the spare key and the ladder"
+        editor.typeText(more)
+        sleep(1)
+        XCTAssertGreaterThan(editor.frame.height, before * 2, "The editor must grow with the text")
+        XCTAssertLessThanOrEqual(editor.frame.maxY, app.scrollViews.firstMatch.frame.maxY + 1, "The end must not be below the card's edge")
+        XCTAssertLessThanOrEqual(editor.frame.maxY, keyboard.frame.minY + 1, "The end must stay above the keyboard")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "A long last task being typed"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.typeText("\n")
+        XCTAssertTrue(app.staticTexts[last + more].waitForExistence(timeout: 3), "Every character is kept")
+    }
+
     /// The "moved to Future" card takes room from the list: tapping a task still must not move its text.
     func testTappingATaskKeepsItInPlaceWithTheCard() {
         let app = launch("sync-notice-lvl0")
