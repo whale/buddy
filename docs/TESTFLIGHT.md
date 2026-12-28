@@ -1,6 +1,6 @@
 # Sending Buddy for iPhone to TestFlight
 
-`.github/workflows/testflight.yml` builds the app on GitHub's Mac, signs it, sends it to TestFlight and waits until Apple shows it there. **It hasn't sent a version of Buddy yet.** Take this sentence out once it has. The same job has sent another app of Whale's, so the way itself works.
+`.github/workflows/testflight.yml` builds the app on GitHub's Mac, signs it, sends it to TestFlight and waits until Apple shows it there. First version sent this way: 2026-12-27.
 
 ## Send a version
 A chat does this when Whale asks. Whale runs nothing and needs no Mac:
@@ -30,7 +30,7 @@ The Mac only because the Apple key is there: nothing is built on it.
 | It says | What helps |
 |---|---|
 | nothing, and every job was skipped | it was started from another branch than `main`: start it with `--ref main` |
-| nothing, and a job ends after 15 minutes with "not acquired by Runner" | GitHub had no Mac free: start it again later |
+| nothing, and a job ends after 15 minutes with "not acquired by Runner" | GitHub had no Mac free. Waiting doesn't help: a new job gets a Mac right away, after 5 or after 10 minutes, or never. Cancel the run and start it again, until one comes |
 | secrets are missing, or there is no profile | run the setup again |
 | the app couldn't be signed, and the lines above name the certificate or a profile | run the setup again: they may have ended, or the app has a new ability the profile doesn't know |
 | it isn't allowed to do everything any more now that it's signed | the profile lacks an ability the app has: turn it on for the bundle ID at Apple, then run the setup again |
