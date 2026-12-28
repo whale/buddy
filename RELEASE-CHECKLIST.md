@@ -59,6 +59,9 @@ every interactive state (rest / hover / focus / done).
 
 ## 3 · Mac native spot-check (`pnpm tauri dev` — red tray icon = Dev Buddy)
 
+Not from a chat in the cloud: that one says before the release which of these nobody has looked at. Never
+ask Whale to build or run it.
+
 - [ ] Drawer reveals from right edge; pin works; only ONE Buddy running.
 - [ ] Tray → Morning… opens a real window with the planner rendered (not
       blank), closes clean, no ghost window left behind (`swift` CGWindowList
