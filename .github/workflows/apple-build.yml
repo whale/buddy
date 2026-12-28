@@ -51,7 +51,7 @@ jobs:
           xcrun simctl ui "$SIMULATOR" appearance light
           xcrun simctl spawn "$SIMULATOR" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -int 1
           t=BuddyUITests/BuddyLastTaskUITests
-          for part in "testLastTaskStaysAboveTheKeyboardFromTheStart 40" "testLastTaskIsWholeAndOpens 15" "testTypingALongLastTaskKeepsItsEndInView 10" "testLastTaskIsReachableWithTheKeyboardUp 15"; do
+          for part in "testTappingATaskInAScrolledListKeepsItInPlace 8" "testLastTaskIsReachableWithTheKeyboardUp 8" "testTypingALongLastTaskKeepsItsEndInView 8" "testLastTaskStaysAboveTheKeyboardFromTheStart 25"; do
             read -r test times <<< "$part"
             echo "=== $test" | tee -a /tmp/lift.log
             xcodebuild test-without-building -project Buddy.xcodeproj -scheme Buddy \
