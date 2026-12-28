@@ -79,12 +79,9 @@ final class BuddyFieldReportUITests: XCTestCase {
         let row = app.staticTexts["Future item 1"]    // oldest-parked → rendered on top (Future is oldest-first)
         XCTAssertTrue(row.waitForExistence(timeout: 3))
         // Real horizontal swipe left on the row to reveal the tray.
-        // In points, like testSlowFirstSwipeOpensTray: a share of the row's text was only 68pt here,
-        // too close to the ~59pt that opens the tray, so the row sometimes sprang back.
-        let screen = app.windows.firstMatch
-        let start = screen.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: screen.frame.width - 64, dy: row.frame.midY))
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -150, dy: 0)))
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        let end = row.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end)
         sleep(1)
         // Tap the "plus" (send to today) action in the revealed tray.
         let plus = app.buttons.matching(NSPredicate(format: "label == 'plus' OR identifier == 'swipe-plus'")).firstMatch
