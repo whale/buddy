@@ -41,10 +41,31 @@ index 451a201..3a4f0a3 100644
                          Color.clear.frame(height: covered)
                      }
 diff --git a/ios/Buddy/UITests/BuddyLastTaskUITests.swift b/ios/Buddy/UITests/BuddyLastTaskUITests.swift
-index 6fc8336..e61654c 100644
+index 6fc8336..06cf65d 100644
 --- a/ios/Buddy/UITests/BuddyLastTaskUITests.swift
 +++ b/ios/Buddy/UITests/BuddyLastTaskUITests.swift
-@@ -67,6 +67,17 @@ final class BuddyLastTaskUITests: XCTestCase {
+@@ -33,6 +33,12 @@ final class BuddyLastTaskUITests: XCTestCase {
+         XCTAssertLessThanOrEqual(two.frame.maxY, limit, "\(when): something covers the last task")
+     }
+ 
++    /// The lift for the keyboard once fed on itself: the list went up and down without end.
++    private func assertStandsStill(_ element: XCUIElement) {
++        let places = (1...12).map { _ in element.frame.minY }
++        XCTAssertLessThanOrEqual(places.max()! - places.min()!, 1, "The list must stand still, it was at \(places)")
++    }
++
+     /// Tap the last task: its editor shows the whole text, inside the screen and above the keyboard.
+     private func assertOpens(_ app: XCUIApplication) {
+         let lineH = app.staticTexts[first].frame.height, textH = app.staticTexts[last].frame.height
+@@ -43,6 +49,7 @@ final class BuddyLastTaskUITests: XCTestCase {
+         XCTAssertTrue(keyboard.waitForExistence(timeout: 3))
+         sleep(1)
+         XCTAssertEqual(editor.value as? String, last)
++        assertStandsStill(editor)
+         XCTAssertGreaterThan(editor.frame.height, lineH * 1.8, "The editor must show both lines")
+         XCTAssertEqual(editor.frame.height, textH, accuracy: 4, "The lines must stay where they were")
+         XCTAssertGreaterThanOrEqual(editor.frame.minX, 0)
+@@ -67,6 +74,18 @@ final class BuddyLastTaskUITests: XCTestCase {
          checkLastTask("last-task", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
      }
  
@@ -55,6 +76,7 @@ index 6fc8336..e61654c 100644
 +        let keyboard = app.keyboards.firstMatch
 +        XCTAssertTrue(editor.waitForExistence(timeout: 5) && keyboard.waitForExistence(timeout: 5))
 +        sleep(2)
++        assertStandsStill(editor)
 +        XCTAssertLessThanOrEqual(editor.frame.maxY, keyboard.frame.minY + 1, "The last task must not be behind the keyboard")
 +        XCTAssertGreaterThanOrEqual(editor.frame.minY, 0)
 +    }
@@ -62,3 +84,19 @@ index 6fc8336..e61654c 100644
      /// While another task is being typed in, the list scrolls far enough to read and open the last one.
      func testLastTaskIsReachableWithTheKeyboardUp() {
          let app = launch("last-task")
+@@ -94,6 +113,7 @@ final class BuddyLastTaskUITests: XCTestCase {
+         XCTAssertTrue(next.waitForExistence(timeout: 3), "Tapping the last task must open it")
+         sleep(1)
+         XCTAssertEqual(next.value as? String, last, "The last task must open with its own text")
++        assertStandsStill(next)
+         XCTAssertLessThanOrEqual(next.frame.maxY, keyboard.frame.minY + 1, "The editor must stay above the keyboard")
+         XCTAssertTrue(app.staticTexts["Water the plants today"].exists, "What was typed in the first task is kept")
+ 
+@@ -117,6 +137,7 @@ final class BuddyLastTaskUITests: XCTestCase {
+         let more = " and bring it to the neighbours before the shop closes, then ask them for the spare key and the ladder"
+         editor.typeText(more)
+         sleep(1)
++        assertStandsStill(editor)
+         XCTAssertGreaterThan(editor.frame.height, before * 2, "The editor must grow with the text")
+         XCTAssertLessThanOrEqual(editor.frame.maxY, app.scrollViews.firstMatch.frame.maxY + 1, "The end must not be below the card's edge")
+         XCTAssertLessThanOrEqual(editor.frame.maxY, keyboard.frame.minY + 1, "The end must stay above the keyboard")
