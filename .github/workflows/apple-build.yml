@@ -1,25 +1,24 @@
-# Builds Buddy for iPhone on GitHub's Mac, runs its unit tests and its gesture tests, so nobody's own
-# Mac is needed to check a change, and puts pictures of the app on the pull request (.github/screenshots.sh).
-# Nothing is signed and nothing ships: that is testflight.yml, started by hand.
-# The Mac app has its own workflow (release-mac.yml).
+# THROWAWAY, on the branch claude/swipe-check only: one gesture test, unchanged from main, many times over
+# on main and on claude/today-last-task. Never to be merged.
 name: iPhone build
-
 on:
-  pull_request:
-    paths: ["ios/**", "design/escalation-tokens.json", ".github/workflows/apple-build.yml", ".github/screenshots.sh"]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
-  group: apple-build-${{ github.ref }}
+  group: swipe-check-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
-  build:
+  swipe:
+    name: swipe on ${{ matrix.name }}
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: main, ref: 1f69199 }
+          - { name: branch, ref: 5ee44e6 }
     defaults:
       run:
         working-directory: ios
@@ -27,90 +26,43 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: The version to check, with main's test
+        working-directory: .
+        run: |
+          git checkout -q ${{ matrix.ref }}
+          git checkout -q 1f69199 -- ios/Buddy/UITests/BuddyFieldReportUITests.swift
+          git log --oneline -1
+          git diff --stat 1f69199 -- ios/Buddy/UITests/BuddyFieldReportUITests.swift
       - name: Make the Xcode project
         run: |
           brew install --quiet xcodegen
           xcodegen generate
-      - name: Pick an iPhone simulator
+      - name: Build
         run: |
+          set -o pipefail
           id="$(xcrun simctl list devices available -j | jq -er '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')"
           echo "SIMULATOR=$id" >> "$GITHUB_ENV"
-      - name: Build and unit tests
-        run: |
-          set -o pipefail
-          iphone() {
-            xcodebuild "$1" -project Buddy.xcodeproj -scheme Buddy -only-testing:BuddyTests \
-              -destination "id=$SIMULATOR" -derivedDataPath build \
-              CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
-          }
-          iphone build-for-testing
-          # Started here, it stays on for the pictures. Left to the tests, it would have to start twice.
-          xcrun simctl bootstatus "$SIMULATOR" -b
-          iphone test-without-building
-      # Sample tasks from ScreenshotHarness.swift, never real ones: this repo is public.
-      - name: Pictures of the app
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        working-directory: .
-        run: |
-          .github/screenshots.sh take ios/build \
-            "today -uiFixture lvl0" \
-            "too-many-tasks -uiFixture lvl2" \
-            "history -uiFixture history"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        with:
-          name: pictures
-          path: pictures
-          retention-days: 1
-      # Real taps, swipes and typing (ios/Buddy/UITests), in the app that is already built and on the
-      # simulator that is already on. Last, so a gesture that fails doesn't cost the pictures.
-      - name: Gesture tests
-        id: gestures
+          xcodebuild build-for-testing -project Buddy.xcodeproj -scheme Buddy \
+            -destination "id=$id" -derivedDataPath build CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
+          xcrun simctl bootstatus "$id" -b
+      - name: The swipe test, 30 times
         timeout-minutes: 20
         run: |
-          set -o pipefail
-          # A fresh copy: the unit tests run inside the app, and what they leave behind (such as the
-          # "moved to Future" card) would be on the screen here too.
-          xcrun simctl uninstall "$SIMULATOR" fyi.whale.buddy || true
           xcrun simctl ui "$SIMULATOR" appearance light
-          # No "Speed up your typing" lesson over the keyboard.
           xcrun simctl spawn "$SIMULATOR" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -int 1
-          xcodebuild test-without-building -project Buddy.xcodeproj -scheme Buddy -only-testing:BuddyUITests \
-            -destination "id=$SIMULATOR" -derivedDataPath build -resultBundlePath gestures.xcresult \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-            CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
-      # Xcode films every gesture test and keeps the film of one that fails.
-      - name: Film of the gestures that failed
-        if: failure() && steps.gestures.outcome == 'failure'
-        run: xcrun xcresulttool export attachments --path gestures.xcresult --output-path failed-gestures
+          xcodebuild test-without-building -project Buddy.xcodeproj -scheme Buddy \
+            -only-testing:BuddyUITests/BuddyFieldReportUITests/testSwipeActionButtonFires -test-iterations 30 \
+            -destination "id=$SIMULATOR" -derivedDataPath build -resultBundlePath swipe.xcresult \
+            CODE_SIGNING_ALLOWED=NO > swipe.log 2>&1 || true
+          grep -E "^Test Case .*(passed|failed)|error:" swipe.log || tail -50 swipe.log
+          echo "RESULT ${{ matrix.name }}: $(grep -cE "^Test Case .* passed" swipe.log) passed, $(grep -cE "^Test Case .* failed" swipe.log) failed"
+          xcrun xcresulttool export attachments --path swipe.xcresult --output-path films || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() && steps.gestures.outcome == 'failure'
+        if: ${{ !cancelled() }}
         with:
-          name: failed-gestures
-          path: ios/failed-gestures
+          name: swipe-${{ matrix.name }}
+          path: |
+            ios/films
+            ios/swipe.log
           retention-days: 7
-
-  # Puts the pictures on the pull request. A separate machine, so nothing that builds or runs the
-  # app ever holds a key that can write.
-  show:
-    needs: build
-    if: ${{ !cancelled() && needs.build.result != 'skipped' && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github
-          persist-credentials: false
-      # No pictures when the build failed: then the comment says that it shows older ones.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true
-        with:
-          name: pictures
-          path: pictures
-      - run: .github/screenshots.sh show
-        env:
-          GH_TOKEN: ${{ github.token }}
