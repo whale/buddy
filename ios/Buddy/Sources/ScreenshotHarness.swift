@@ -15,6 +15,13 @@ enum ScreenshotHarness {
         UserDefaults.standard.string(forKey: "uiFixture")
     }
 
+    static let lastTaskID = "lt-last"
+
+    /// The task a fixture opens in the editor, if any.
+    static func editingID(for fixture: String) -> String? {
+        ["editing": "m1", "last-task-editing": lastTaskID][fixture]
+    }
+
     /// Build a seeded store + the surface to show for the requested fixture.
     static func makeStore(for fixture: String) -> (store: BuddyStore, sheet: InitialSheetKind, forceMorning: Bool, celebrate: Bool) {
         let store = BuddyStore()
@@ -144,6 +151,17 @@ enum ScreenshotHarness {
             // Settings open, unpaired, with the "your Mac unlinked this device" note (mutual unlink).
             store.seedForScreenshot(tasks: MockData.normalTasks)
             return (store, .settings, false, false)
+        case "last-task", "last-task-editing", "last-task-full":
+            // The last task needs two lines and the list is nearly full. "-full" has six tasks, so no Add
+            // row under it; "-editing" opens with the last one being typed in.
+            let full = fixture == "last-task-full"
+            let done = ["Answer the emails", "Morning walk"] + (full ? [] : ["Feed the cat"])
+            let short = ["Water the plants", "Book the train", "Call the framer"] + (full ? ["Fix the bike", "Order the paint"] : [])
+            var items = done.enumerated().map { i, t in BuddyTask(id: "ld\(i)", text: t, state: .done, doneAt: Date()) }
+            items += short.enumerated().map { i, t in BuddyTask(id: "lt\(i)", text: t, state: .neutral) }
+            items.append(BuddyTask(id: lastTaskID, text: "Pick up the parcel from the post office", state: .neutral))
+            store.seedForScreenshot(tasks: items)
+            return (store, .none, false, false)
         case "sync-notice":
             // The overflow banner sits above the date card; alarmTasks = 6 active → lvl2 (red).
             store.seedForScreenshot(tasks: MockData.alarmTasks)

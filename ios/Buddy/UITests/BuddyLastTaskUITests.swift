@@ -1,0 +1,115 @@
+import XCTest
+
+// Today's last task, two lines long in a nearly full list: readable whole and tappable, with the
+// bottom bar and with the keyboard on screen (2026-12-28: it was squeezed into one line and cut off).
+final class BuddyLastTaskUITests: XCTestCase {
+    private let first = "Water the plants"                          // one line on every iPhone
+    private let last = "Pick up the parcel from the post office"    // two lines on every iPhone
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    private func launch(_ fixture: String, _ extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiFixture", fixture] + extra
+        app.launch()
+        return app
+    }
+
+    /// Drag the list up, on the rows themselves (never on the keyboard).
+    private func scrollUp(_ app: XCUIApplication, from row: XCUIElement) {
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 200, dy: row.frame.midY))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -300)))
+        sleep(1)
+    }
+
+    /// Both lines are there, and nothing covers them.
+    private func assertWhole(_ app: XCUIApplication, above limit: CGFloat, _ when: String) {
+        let one = app.staticTexts[first], two = app.staticTexts[last]
+        XCTAssertGreaterThan(two.frame.height, one.frame.height * 1.8,
+            "\(when): the last task needs two lines, has \(two.frame.height)pt; one line is \(one.frame.height)pt")
+        XCTAssertLessThanOrEqual(two.frame.maxY, limit, "\(when): something covers the last task")
+    }
+
+    /// Tap the last task: its editor shows the whole text, inside the screen and above the keyboard.
+    private func assertOpens(_ app: XCUIApplication) {
+        let lineH = app.staticTexts[first].frame.height
+        app.staticTexts[last].tap()
+        let editor = app.textViews["task-editor-lt-last"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 3), "Tapping the last task must open it")
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 3))
+        sleep(1)
+        XCTAssertEqual(editor.value as? String, last)
+        XCTAssertGreaterThan(editor.frame.height, lineH * 1.8, "The editor must show both lines")
+        XCTAssertGreaterThanOrEqual(editor.frame.minX, 0)
+        XCTAssertLessThanOrEqual(editor.frame.maxX, app.windows.firstMatch.frame.maxX, "The text must wrap, not run off the screen")
+        XCTAssertLessThanOrEqual(editor.frame.maxY, keyboard.frame.minY + 1, "The editor must stay above the keyboard")
+    }
+
+    private func checkLastTask(_ fixture: String, _ extra: [String] = []) {
+        let app = launch(fixture, extra)
+        XCTAssertTrue(app.staticTexts[last].waitForExistence(timeout: 5))
+        let bar = app.buttons["chrome-calendar"].frame.minY
+        if app.staticTexts[last].frame.maxY > bar { scrollUp(app, from: app.staticTexts[first]) }   // a small iPhone may need it
+        assertWhole(app, above: bar, fixture)
+        assertOpens(app)
+    }
+
+    func testLastTaskIsWholeAndOpens() { checkLastTask("last-task") }
+
+    func testLastTaskOfAFullListIsWholeAndOpens() { checkLastTask("last-task-full") }
+
+    func testLastTaskIsWholeAtLargestTextSize() {
+        checkLastTask("last-task", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+    }
+
+    /// While another task is being typed in, the list scrolls far enough to read and open the last one.
+    func testLastTaskIsReachableWithTheKeyboardUp() {
+        let app = launch("last-task")
+        let one = app.staticTexts[first]
+        XCTAssertTrue(one.waitForExistence(timeout: 5))
+        one.tap()
+        let editor = app.textViews["task-editor-lt0"].firstMatch
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 3) && keyboard.waitForExistence(timeout: 3))
+        editor.typeText(" today")
+        sleep(1)
+        let lineH = editor.frame.height
+        scrollUp(app, from: editor)
+        let two = app.staticTexts[last]
+        XCTAssertTrue(keyboard.exists, "Scrolling must not put the keyboard away")
+        XCTAssertLessThanOrEqual(two.frame.maxY, keyboard.frame.minY + 1, "The last task must scroll clear of the keyboard")
+        XCTAssertGreaterThan(two.frame.height, lineH * 1.6, "Both lines must show")
+
+        two.tap()
+        let next = app.textViews["task-editor-lt-last"].firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 3), "Tapping the last task must open it")
+        sleep(1)
+        XCTAssertEqual(next.value as? String, last, "The last task must open with its own text")
+        XCTAssertLessThanOrEqual(next.frame.maxY, keyboard.frame.minY + 1, "The editor must stay above the keyboard")
+        XCTAssertTrue(app.staticTexts["Water the plants today"].exists, "What was typed in the first task is kept")
+
+        app.typeText("\n")
+        sleep(1)
+        XCTAssertFalse(keyboard.exists)
+        XCTAssertTrue(app.staticTexts[last].exists, "Closing it must not change the last task")
+        XCTAssertLessThanOrEqual(app.staticTexts[last].frame.maxY, app.buttons["chrome-calendar"].frame.minY)
+        XCTAssertTrue(app.staticTexts["Water the plants today"].isHittable, "The list is back where it was")
+    }
+
+    /// The "moved to Future" card takes room from the list: tapping a task still must not move its text.
+    func testTappingATaskKeepsItInPlaceWithTheCard() {
+        let app = launch("sync-notice-lvl0")
+        let task = app.staticTexts["Write the iOS scaffold"]
+        XCTAssertTrue(task.waitForExistence(timeout: 5))
+        let before = task.frame.minY
+        task.tap()
+        let editor = app.textViews["task-editor-m1"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 3))
+        sleep(1)
+        XCTAssertLessThanOrEqual(abs(editor.frame.minY - before), 5, "Editing moved the text from \(before) to \(editor.frame.minY)")
+    }
+}

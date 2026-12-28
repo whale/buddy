@@ -19,7 +19,7 @@ struct BuddyApp: App {
                           initialSheet: cfg.sheet,
                           forceMorning: cfg.forceMorning,
                           forceCelebration: cfg.celebrate,
-                          initialEditingId: fixture == "editing" ? "m1" : nil)
+                          initialEditingId: ScreenshotHarness.editingID(for: fixture))
             } else {
                 TodayView()
             }
