@@ -89,6 +89,9 @@ the row and its text the same `data-tid`, which broke add/edit focus.)
 
 ## Building a release (each new version)
 
+**GitHub's Mac does this by itself** when a change is merged (`.github/workflows/`). The steps by hand below are history:
+never run them on a Mac at home, and never ask Whale to (Whale, 2026-12-27).
+
 Bump the version in `package.json`, `src-tauri/Cargo.toml`, and
 `src-tauri/tauri.conf.json` (keep them equal), then:
 

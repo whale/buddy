@@ -43,7 +43,8 @@ touches colors" still runs the interaction pass on its platform — the
       flat black strokes (no liquid-glass relighting), the exact fold red, white
       body, glyph proportion, and no legacy icon jail. File inspection is NOT
       icon verification — only a system render is (learned 2026-07-17, three
-      broken icon releases in one day).
+      broken icon releases in one day). Needs a Mac, and never one at home:
+      add it to GitHub's Mac job first (`.github/workflows/apple-build.yml`).
 
 ## 2 · Mac interactive pass (browser, `python3 -m http.server` over dist/)
 
