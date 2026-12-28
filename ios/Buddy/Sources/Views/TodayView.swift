@@ -35,14 +35,19 @@ struct TodayView: View {
     @State private var keyboardTop: CGFloat = .infinity   // keyboard frame top, screen coords
     @State private var editorBottom: CGFloat = 0          // edited row's bottom, within the rows (scrolling doesn't change it)
     @State private var keyboardLift: CGFloat = 0          // current upward offset of the column
-    @State private var places = Places()                  // where things are on screen, for the two above
+    @State private var places = Places()                  // what the lift is worked out from
+    // Sizes, and one place outside the lift. Never the card's own place on screen: read while the lift
+    // moves it, that gave the lift a new value, which moved it again, without end (2026-12-28).
     private final class Places {                          // a class: scrolling updates it without a redraw
-        var columnTop: CGFloat = 0                        // the column's top without the lift, screen coords
-        var card = CGRect.zero                            // the list card, within the column
+        var columnBottom: CGFloat = 0                     // the column's bottom without the lift, screen coords
+        var barHeight: CGFloat = 0
+        var cardHeight: CGFloat = 0                       // the list card
         var rowsTop: CGFloat = 0                          // the first row's top, within the card (moves with scrolling)
         var cursorAtEnd = true                            // typing at the end of the text, not in the middle
     }
-    private static let columnSpace = "today-column", cardSpace = "today-card", rowsSpace = "today-rows"
+    private var cardBottom: CGFloat { places.columnBottom - places.barHeight - Self.gap }   // without the lift, screen coords
+    private static let gap: CGFloat = 8                   // between the cards
+    private static let cardSpace = "today-card", rowsSpace = "today-rows"
 
     // Adaptive row fitting (see RowFit) — recomputed when the list or its size changes.
     @State private var fit = RowFit.Result(font: 24, vpad: 16, scroll: false)
@@ -102,7 +107,7 @@ struct TodayView: View {
                 .ignoresSafeArea()
                 .animation((showHistory || showSettings) ? nil : .easeInOut(duration: 0.2), value: activeCount)   // background tint only
 
-            VStack(spacing: 8) {          // gap-2 between the cards
+            VStack(spacing: Self.gap) {   // gap-2 between the cards
                 updateCard                // "Buddy x.y.z is ready" → TestFlight (mirror of the Mac banner)
                 syncNoticeCard            // "N tasks moved to Future on sync" (synced, dismissible)
                 headerCard                // date only
@@ -138,17 +143,21 @@ struct TodayView: View {
                     .opacity(editingId == nil ? 1 : 0)
                     .animation(.easeOut(duration: 0.15), value: editingId == nil)   // its own small fade, nothing else rides along
                     .allowsHitTesting(editingId == nil)
+                    .background(GeometryReader { g in
+                        Color.clear
+                            .onAppear { places.barHeight = g.size.height }
+                            .onChange(of: g.size.height) { _, v in places.barHeight = v; updateKeyboardLift() }
+                    })
             }
             .allowsHitTesting(explainedTaskLimit == nil)
             .accessibilityHidden(explainedTaskLimit != nil)
             .padding(.horizontal, 8)     // even side gutter
             .padding(.top, 8)            // small gutter below the status-bar safe area (no more)
-            .coordinateSpace(name: Self.columnSpace)
             .offset(y: -keyboardLift)    // lift the column so the edited row clears the keyboard
             .background(GeometryReader { g in   // an offset doesn't change the frame: this is the place without the lift
                 Color.clear
-                    .onAppear { places.columnTop = g.frame(in: .global).minY }
-                    .onChange(of: g.frame(in: .global).minY) { _, v in places.columnTop = v }
+                    .onAppear { places.columnBottom = g.frame(in: .global).maxY }
+                    .onChange(of: g.frame(in: .global).maxY) { _, v in places.columnBottom = v; updateKeyboardLift() }
             })
             // The bottom bar runs off the bottom edge, and the keyboard must NOT shrink the layout: a
             // rising keyboard changed geo.size, retriggered recomputeFit mid-add and made the whole
@@ -260,9 +269,9 @@ struct TodayView: View {
         .move(edge: .bottom)
     }
 
-    // Keyboard avoidance: from where the row is WITHOUT the lift, so the lift can't feed on itself.
-    // Scrolling the list while typing doesn't change it either. Never more than the card needs: what
-    // is below the card's edge has to be scrolled to (see listCard).
+    // Keyboard avoidance: from where the row is WITHOUT the lift (see Places), so the lift can't feed on
+    // itself, and as if the list isn't scrolled: scrolled, the row is only higher. Never more than the
+    // card needs: what is below the card's edge has to be scrolled to (see listCard).
     private func updateKeyboardLift() {
         let target: CGFloat
         if editingId == nil || keyboardTop == .infinity {
@@ -270,8 +279,8 @@ struct TodayView: View {
         } else if editorBottom == 0 {
             return                                        // the editor isn't on screen yet
         } else {
-            let row = places.card.minY + places.rowsTop + editorBottom
-            target = max(0, places.columnTop + min(row, places.card.maxY) + 12 - keyboardTop)
+            let below = max(0, places.cardHeight - editorBottom)   // what is under the row, in the card
+            target = max(0, cardBottom - below + 12 - keyboardTop)
         }
         guard abs(target - keyboardLift) > 0.5 else { return }
         withAnimation(.easeOut(duration: 0.25)) { keyboardLift = target }
@@ -524,9 +533,8 @@ struct TodayView: View {
             // How much of the card the keyboard covers (and the lift's 12pt of air): that much room
             // under the last row, so every task can be scrolled clear of it, read and tapped while
             // another one is being typed in.
-            let card = geo.frame(in: .named(Self.columnSpace))
             let covered: CGFloat = editingId == nil || !keyboardTop.isFinite ? 0
-                : max(0, places.columnTop + card.maxY + 12 - keyboardLift - keyboardTop)
+                : max(0, cardBottom + 12 - keyboardLift - keyboardTop)
             // The rows share the card's height (RowColumn). Only when they need more than that is
             // there anything to scroll. One view tree for both: switching mid-edit drops the focus.
             ScrollViewReader { list in
@@ -566,20 +574,22 @@ struct TodayView: View {
                 .coordinateSpace(name: Self.cardSpace)
                 // Typing can make the rows taller than the card: keep the end of the text in view.
                 .onChange(of: editorBottom) { _, bottom in
-                    guard let editingId, places.cursorAtEnd, places.rowsTop + bottom > card.height + 0.5 else { return }
+                    guard let editingId, places.cursorAtEnd, places.rowsTop + bottom > geo.size.height + 0.5 else { return }
                     list.scrollTo("row-\(editingId)", anchor: .bottom)
                 }
             }
-            .onAppear { places.card = card }
-            .onChange(of: card) { _, v in places.card = v; updateKeyboardLift() }
             // No blanket .animation(value: items): it re-animated EVERY subtree change
             // (row heights, text reflow, colors) on every mutation — including sync
             // adopts and the add path, where it stacked on the keyboard + lift and
             // read as shaking. Motion comes ONLY from the mutation sites' explicit
             // withAnimation, so each interaction has exactly one driver.
-            .onAppear { recomputeFit(geo.size) }
+            .onAppear { places.cardHeight = geo.size.height; recomputeFit(geo.size) }
             .onChange(of: store.today.items) { _, _ in recomputeFit(geo.size) }
-            .onChange(of: geo.size) { _, _ in recomputeFit(geo.size) }
+            .onChange(of: geo.size) { _, size in
+                places.cardHeight = size.height
+                recomputeFit(size)
+                updateKeyboardLift()     // a card above the list came or went
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .buddyCard(fill: theme.cardBackground, shadow: theme.level != .lvl2)
