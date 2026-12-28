@@ -57,37 +57,6 @@ jobs:
             "too-many-tasks -uiFixture lvl2" \
             "last-task-of-two-lines -uiFixture last-task" \
             "history -uiFixture history"
-      # TEMPORARY, only to show this pull request's change: more states, and the smallest iPhone.
-      - name: "Temporary: the last task in more states, and on a small iPhone"
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        continue-on-error: true
-        timeout-minutes: 20
-        working-directory: .
-        run: |
-          set -o pipefail
-          big=-UIPreferredContentSizeCategoryName\ UICTContentSizeCategoryAccessibilityXXXL
-          .github/screenshots.sh take ios/build \
-            "x-last-task-with-the-card -uiFixture sync-notice-lvl0" \
-            "x-last-task-of-a-full-list -uiFixture last-task-full" \
-            "x-last-task-being-typed-in -uiFixture last-task-editing" \
-            "x-last-task-largest-text -uiFixture last-task $big"
-          xcrun simctl shutdown "$SIMULATOR"
-          big_phone=$SIMULATOR
-          SIMULATOR=$(xcrun simctl create small "iPhone SE (3rd generation)")
-          export SIMULATOR
-          .github/screenshots.sh take ios/build \
-            "z-small-iphone -uiFixture last-task" \
-            "z-small-iphone-full-list -uiFixture last-task-full" \
-            "z-small-iphone-being-typed-in -uiFixture last-task-editing"
-          xcrun simctl ui "$SIMULATOR" appearance light
-          cd ios
-          result=0
-          xcodebuild test-without-building -project Buddy.xcodeproj -scheme Buddy -only-testing:BuddyUITests/BuddyLastTaskUITests \
-            -destination "id=$SIMULATOR" -derivedDataPath build -resultBundlePath small.xcresult \
-            CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions || result=$?
-          xcrun simctl shutdown "$SIMULATOR"
-          xcrun simctl bootstatus "$big_phone" -b
-          exit $result
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event.pull_request.head.repo.full_name == github.repository
         with:
@@ -112,20 +81,6 @@ jobs:
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
             CODE_SIGNING_ALLOWED=NO | xcbeautify --renderer github-actions
       # Xcode films every gesture test and keeps the film of one that fails.
-      # TEMPORARY, with the step above.
-      - name: "Temporary: pictures the gesture tests made"
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: |
-          for r in small gestures; do
-            [ -d $r.xcresult ] && xcrun xcresulttool export attachments --path $r.xcresult --output-path temporary/$r
-          done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: temporary
-          path: ios/temporary
-          retention-days: 7
       - name: Film of the gestures that failed
         if: failure() && steps.gestures.outcome == 'failure'
         run: xcrun xcresulttool export attachments --path gestures.xcresult --output-path failed-gestures
