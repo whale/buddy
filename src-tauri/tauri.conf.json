@@ -59,7 +59,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU5MTBFQTA1MzAyOUEwMkIKUldRcm9Da3dCZW9RV2NLcXhwRmRmTVhTazluMmZ4QU1ZZGlVTVRERGdMMG1HcXoydjV1M2dIWWcK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDRGNkEwMzA5QTE1RTAzMkUKUldRdUExNmhDUU5xVHpxLzJ6dzR0QitJTGJodU43LzZKekY4UEdLOXVnWkk0bjZlaGp4OXBrUloK",
       "endpoints": [
         "https://github.com/whale/buddy/releases/latest/download/latest.json"
       ]
