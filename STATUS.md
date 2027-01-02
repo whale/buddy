@@ -4,6 +4,7 @@ _Last updated: 2026-12-27 (time zone fix approved by Whale for the next Mac rele
 
 ## Next
 
+00. Buddy's update key is changing (2027-01-02, [RELEASE-UPDATER.md](RELEASE-UPDATER.md)). After the release that carries it: check that Whale's Macs run it. After the one after that installs too: with Whale's yes, remove the old `TAURI_SIGNING_PRIVATE_KEY` pair from GitHub.
 0. iPhone half of the time zone fix: owed. It goes to TestFlight from GitHub's Mac, when Whale asks for it ([docs/TESTFLIGHT.md](docs/TESTFLIGHT.md)); the first send from there is still to come. It doesn't reach the Friends group: they stay on build 52 until Whale decides how they get versions. Never ask Whale to send it from a Mac. The Mac half (0.4.49) was tested in a browser and in iPhone unit tests, not in the installed Mac app. Don't ask Whale to test it; fix it if they report something.
 1. The lost-typing fix (Mac 0.4.47) was never tested on real devices, nor was Japanese typing on the Mac. Don't ask Whale to test; if they report cut or split tasks, start here.
 2. Make the version bump also update `src-tauri/Cargo.lock`. Today the auto bump leaves main's lock one version behind, so every cargo build dirties the file.
@@ -21,7 +22,7 @@ _Last updated: 2026-12-27 (time zone fix approved by Whale for the next Mac rele
 ## Where it stands
 
 - Latest releases: Mac 0.4.44 (2026-11-30, PR #177, sent-rows fix) confirmed; Mac 0.4.45 (PR #179, combined Dependabot updates) confirmed 2026-11-30 — first release on the new Actions versions, CI green. iOS 0.4.44 build 51 (2026-11-30) VALID on TestFlight, distributed to external testers.
-- Dev machine: new Mac set up 2026-11-13. Xcode is now signed into the Apple account (2026-11-30) — required for `pnpm ios:beta` export, the fallback; the ASC API key lacks cloud-signing rights, so GitHub's Mac signs with a certificate. Updater signing key `~/.tauri/buddy-updater.key` is NOT on it — releases go through CI. iOS simulator here: iPhone 17, iOS 27.2 (`-destination 'id=A6B87B37-AC05-49E2-A314-A5399D01B8D1'`).
+- Dev machine: new Mac set up 2026-11-13. Xcode is now signed into the Apple account (2026-11-30) — required for `pnpm ios:beta` export, the fallback; the ASC API key lacks cloud-signing rights, so GitHub's Mac signs with a certificate. The update signing key is in 1Password (`buddy - BUDDY_UPDATE_KEY`); releases go through CI. iOS simulator here: iPhone 17, iOS 27.2 (`-destination 'id=A6B87B37-AC05-49E2-A314-A5399D01B8D1'`).
 - Sandbox notes for agents: Playwright can't launch from Bash (use the Playwright MCP); `cargo` needs `CARGO_HOME="$TMPDIR/cargo-home"`; Xcode and the simulator run on GitHub's Macs (`.github/workflows/apple-build.yml`), never through a line for Whale to run.
 - Buddy Cloud Supabase project (`awzkpkhsigbhfeklogzk`) on a paid org since 2026-09-28.
 - Known limits (by design): cross-device order when both devices add at once; concurrent edits to one row resolve by tie-break.
@@ -86,7 +87,7 @@ Rollover deleted sent rows with a plain filter; the iPhone's copy re-added them 
 - Installed Buddy 0.4.42 to /Applications (codesign verified, running).
 - Dev toolchain: Rust via Homebrew `rustup` (PATH added to `~/.zshrc`), fastlane, global `@playwright/test` (needed by `pnpm ui:smoke`), `pnpm install`.
 - Verified: `cargo check` passes; `pnpm ui:smoke` 4/4; iOS Release build for device signs automatically (Apple Development, team T9TX6U9WDB) with no upload.
-- Not on this Mac (owner chose not to recover): updater key `~/.tauri/buddy-updater.key` — CI secret is the only copy; local releases (RELEASE-UPDATER.md) not possible here.
+- Not on this Mac (owner chose not to recover): the OLD updater key `~/.tauri/buddy-updater.key` — its only copy is the GitHub secret, needed for one more release; the new key is in 1Password; local releases (RELEASE-UPDATER.md) not possible here.
 
 ### Shipped — 2026-10-21 — Mac 0.4.42 (edge reveal timing)
 

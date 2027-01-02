@@ -6,9 +6,13 @@ installs, and relaunches.
 
 ## How it's wired
 
-- **Update signing key** (separate from Apple signing): `~/.tauri/buddy-updater.key`
-  (private — keep it; losing it breaks updates) and `.key.pub` (public — already
-  baked into `tauri.conf.json` → `plugins.updater.pubkey`).
+- **Update signing key** (separate from Apple signing): 1Password, AI Keys, `buddy - BUDDY_UPDATE_KEY` (public half in
+  its notes), with a copy in GitHub's secret `BUDDY_UPDATE_KEY`. New since 2027-01-02. The public half is in
+  `tauri.conf.json` → `plugins.updater.pubkey`.
+- **Changing that key:** an installed app accepts only the key its own version trusts. `release-mac.yml` handles it: the
+  first release after a change is signed with the old key (`TAURI_SIGNING_PRIVATE_KEY`, only on GitHub) and teaches the app
+  the new one; later ones use the new key. It refuses to publish an update that installed apps would refuse. A Mac that
+  skips that first release needs one download by hand.
 - **Endpoint**: `https://github.com/whale/buddy/releases/latest/download/latest.json`
   → the repo (or at least its Releases) must be **public** for the app to read it.
 - **Rust**: `check_for_update` / `install_update` commands in `src-tauri/src/lib.rs`,
@@ -40,8 +44,8 @@ Required GitHub **secrets** for automatic release:
 - `APPLE_API_KEY` — App Store Connect API Key ID.
 - `APPLE_API_KEY_P8` — full contents of the downloaded `AuthKey_XXXXXX.p8` file.
 - `APPLE_TEAM_ID` — Apple Developer Team ID. Optional for some accounts, but set it to avoid ambiguity.
-- `TAURI_SIGNING_PRIVATE_KEY` — contents of `~/.tauri/buddy-updater.key`.
-- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — updater key password; currently blank if the key was generated without one.
+- `BUDDY_UPDATE_KEY` — the update key, copied from 1Password. No password.
+- `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — the old update key. Needed for one release, then removed.
 
 Required GitHub **variable** once secrets are ready:
 
@@ -58,8 +62,6 @@ gh secret set APPLE_API_ISSUER --body "$APPLE_API_ISSUER"
 gh secret set APPLE_API_KEY --body "$APPLE_API_KEY"
 gh secret set APPLE_API_KEY_P8 < "$APPLE_API_KEY_PATH"
 gh secret set APPLE_TEAM_ID --body "<TEAM_ID>"
-gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/buddy-updater.key
-gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --body ""
 gh variable set AUTO_RELEASE_MAC --body true
 ```
 

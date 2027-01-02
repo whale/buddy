@@ -55,6 +55,26 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Installed Buddy apps accept an update only if it's signed with the key THEIR version trusts, which is the
+      # public key in the latest release, not the one in this build. So the first release after a key change is
+      # signed with the old key and teaches the apps the new one; every release after that uses the new key.
+      - name: Choose the update key
+        id: updatekey
+        if: steps.existing.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          pub() { node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).plugins.updater.pubkey"; }
+          PREVIOUS=$(gh release view --json tagName --jq .tagName)
+          TRUSTED=$(git show "$PREVIOUS:src-tauri/tauri.conf.json" | pub)
+          CURRENT=$(pub < src-tauri/tauri.conf.json)
+          if [ -z "$TRUSTED" ] || [ -z "$CURRENT" ]; then echo "Couldn't read the update keys."; exit 1; fi
+          if [ "$TRUSTED" = "$CURRENT" ]; then WHICH=new; else WHICH=old; fi
+          echo "trusted=$TRUSTED" >> "$GITHUB_OUTPUT"
+          echo "which=$WHICH" >> "$GITHUB_OUTPUT"
+          echo "Apps on $PREVIOUS need the $WHICH key."
+
       - name: Set up Node
         if: steps.existing.outputs.exists != 'true'
         uses: actions/setup-node@v7
@@ -148,15 +168,25 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # BUDDY_UPDATE_KEY (also in 1Password) has no password. The TAURI_* pair is the old key, for the changeover only.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ steps.updatekey.outputs.which == 'new' && secrets.BUDDY_UPDATE_KEY || secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ steps.updatekey.outputs.which == 'old' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         shell: bash
         run: |
           if [ -z "$APPLE_API_ISSUER" ] || [ -z "$APPLE_API_KEY" ] || [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "Missing release secrets. Need APPLE_API_ISSUER, APPLE_API_KEY, APPLE_API_KEY_P8, and TAURI_SIGNING_PRIVATE_KEY."
+            echo "Missing release secrets. Need APPLE_API_ISSUER, APPLE_API_KEY, APPLE_API_KEY_P8, and the update key."
             exit 1
           fi
           pnpm tauri build --target universal-apple-darwin
+
+      - name: Check that installed apps will accept it
+        if: steps.existing.outputs.exists != 'true'
+        env:
+          TRUSTED: ${{ steps.updatekey.outputs.trusted }}
+        shell: bash
+        run: |
+          APP_TAR="src-tauri/target/universal-apple-darwin/release/bundle/macos/Buddy.app.tar.gz"
+          node scripts/check-update-signature.mjs "$TRUSTED" "$APP_TAR.sig" "$APP_TAR"
 
       - name: Create updater manifest
         if: steps.existing.outputs.exists != 'true'
